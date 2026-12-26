@@ -77,6 +77,18 @@ func ExecutionForm(info *dialect.Facts, query *sqlmodel.AnalysedQuery) dialect.P
 	return info.Placeholders.Execution
 }
 
+// CountsPlaceholders reports whether the dialect gives a placeholder without a number the
+// number after the largest one written so far, as Placeholders.CountsBare declares.
+//
+// Takes info (*dialect.Facts) which describes the dialect. CountsPlaceholders does not
+// change it.
+// Takes form (dialect.PlaceholderSigil) which is the form the SQL is written in.
+//
+// Returns bool which is true for the numbered form of such a dialect.
+func CountsPlaceholders(info *dialect.Facts, form dialect.PlaceholderSigil) bool {
+	return info.Placeholders.CountsBare && form.Kind == dialect.PlaceholderNumbered
+}
+
 // ForSegments numbers parameters that remain after omitting clauses.
 //
 // Single values precede expanded lists. With anonymous placeholders the driver binds each

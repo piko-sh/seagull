@@ -106,14 +106,15 @@ func BuildConstant(name, sql string) ast.Decl {
 // Takes query (*gogen.Query) which is the query.
 // Takes parameters ([]sqlmodel.QueryParameter) which are the query's parameters, or a
 // copy of them with their nullability promoted.
+// Takes aligned (bool) which orders the fields to take less memory.
 //
 // Returns ast.Decl which is the type declaration.
-func BuildParamsStruct(query *gogen.Query, parameters []sqlmodel.QueryParameter) ast.Decl {
+func BuildParamsStruct(query *gogen.Query, parameters []sqlmodel.QueryParameter, aligned bool) ast.Decl {
 	fields := make([]*ast.Field, 0, len(parameters))
 	for index := range parameters {
 		fields = append(fields, goastutil.Field(query.Naming.ParameterFields[index], ParameterType(query, &parameters[index])))
 	}
-	return goastutil.GenDeclType(query.Naming.Params, goastutil.StructType(fields...))
+	return goast.StructDecl(query.Naming.Params, fields, aligned)
 }
 
 // RequiresRowType reports whether the query command expects a Row type to scan into,
@@ -285,7 +286,7 @@ func isGroupByDetailEmbed(group *embedGroup, keyTable string) bool {
 //
 // Returns ast.Decl which is the type declaration.
 func buildColumnStruct(request *emit.Request, query *gogen.Query, structName string, columns []int) ast.Decl {
-	return goastutil.GenDeclType(structName, goastutil.StructType(columnFields(request, query, columns)...))
+	return goast.StructDecl(structName, columnFields(request, query, columns), request.Style.AlignFields)
 }
 
 // columnFields returns the fields of a struct holding output columns.
@@ -375,5 +376,5 @@ func buildEmbedRowStruct(request *emit.Request, query *gogen.Query, groups []emb
 			Tag:   goast.TagLiteral(tags[len(flat)+index]),
 		})
 	}
-	return goastutil.GenDeclType(query.Naming.Row, goastutil.StructType(fields...))
+	return goast.StructDecl(query.Naming.Row, fields, request.Style.AlignFields)
 }

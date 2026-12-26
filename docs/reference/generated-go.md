@@ -49,6 +49,14 @@ With go-sql-driver/mysql (MySQL and MariaDB), the DSN must set `parseTime=true`
 so the generated code can read `DATETIME`, `DATE` and `TIMESTAMP` columns into
 `time.Time`.
 
+`WithTx` panics when the transaction is nil. `RunInTx` rolls back when `fn` returns an error or
+panics, and joins a failed rollback to the error of `fn`, so `errors.Is` finds both. When the
+caller's context has ended, it returns only the error of `fn`. With pgx, the rollback has a
+context of its own that lasts at most five seconds. On SQLite, a statement such as a
+conflicting `INSERT OR ROLLBACK` ends the transaction itself, so the error also holds
+`cannot rollback - no transaction is active`. See the
+[transaction guide](../how-to/transactions.md).
+
 #### Wrapping a transaction: `WrapDBTX`
 
 With database/sql, a `DBTX` passed to `New` or as the writer of `NewWithReplica` may also
@@ -175,19 +183,23 @@ until a static query is used and caches successful preparations. Concurrent call
 each attempt. If that attempt fails after its context is cancelled, a caller still waiting
 with a live context retries. Later calls can also retry after any failed attempt.
 
-`ExecContext` and `QueryContext` wrap preparation errors as
-`preparing the statement of query <name>: ...`. After a failed preparation,
-`QueryRowContext` runs the query directly, and `Scan` reports any error from that execution.
+A preparation error reads `preparing the statement of query <name>: ...`. `ExecContext` and
+`QueryContext` return it, and the row of `QueryRowContext` reports it from `Scan` and `Err`.
+The query is not sent again without preparation.
 
 `Close` cancels and waits for background preparation, then closes the cached statements
-and joins any close errors. Repeated calls are safe. The wrapper leaves the database open,
-and later queries run directly on it without preparation.
+and joins any close errors. Repeated calls are safe. The wrapper leaves the database open.
+Every later query on the wrapper, and in a transaction started on it afterwards, fails with
+an error matching `ErrSglPreparedClosed`. A transaction that was already open can finish
+without prepared statements.
 
 `WithTx` and `RunInTx` reuse a cached statement for the rest of the transaction after
 binding it with `tx.StmtContext` on first use. Both methods send other queries directly
 to the transaction. With `PrepareLazy`, the wrapper also starts background preparation
 when a static query runs without a cached statement. Preparation can wait for a free
-connection without blocking the transaction.
+connection without blocking the transaction. A statement that fails on its first
+use in a transaction, for example because the caller's context was cancelled, is bound again
+on its next use.
 
 `WithWarmTimeout(timeout time.Duration)` sets the time limit for background preparation.
 The default is 30 seconds. The option ignores durations of zero or less.
@@ -306,6 +318,17 @@ mark or a byte that is not valid UTF-8 as U+FFFD, which Go source can hold.
 
 Generated queries include the helpers they need, so they do not import Seagull.
 Helper names use the preset's prefix (`sgl` by default).
+
+### Field order: `AlignFields`
+
+The fields of a Params, Row, embed or model struct follow the order in which the SQL names
+their columns or parameters. With `go.align_fields: true` (`Preset.AlignFields`) they are ordered
+instead so that a struct usually takes less memory and the garbage collector scans less of it, with
+pointers first and small fields last. The generated code names every field it reads or binds, so
+the SQL and the order of its columns do not change. Two things do change for the code around it.
+`encoding/json` writes the fields in their new order, and a struct built without field names no
+longer compiles or, when the types agree, holds its values in the wrong fields. The setting is off
+by default. A struct declared for a composite SQL type always keeps the order of the type.
 
 ### Choosing the JSON codec: `SetJSONCodec`
 

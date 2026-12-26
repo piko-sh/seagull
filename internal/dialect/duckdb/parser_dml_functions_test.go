@@ -93,7 +93,7 @@ func TestStructPackOfNamedArgumentsIsAStructConstructor(t *testing.T) {
 		wantStruct bool
 	}{
 		{name: "every argument named", sql: "SELECT struct_pack(a := 1, b => 'x') AS packed", wantNames: []string{"a", "b"}, wantStruct: true},
-		{name: "an argument passed by position", sql: "SELECT struct_pack(a := 1, 2) AS packed", wantStruct: false},
+		{name: "an argument passed by position", sql: "SELECT struct_pack(2, a := 1) AS packed", wantStruct: false},
 		{name: "a call qualified by a schema", sql: "SELECT main.struct_pack(a := 1) AS packed", wantStruct: false},
 	}
 	for _, testCase := range testCases {
@@ -152,4 +152,13 @@ func TestStructInsertGivesTheFieldsItAddsByNameAsOneStructConstructor(t *testing
 			require.Equal(t, testCase.wantAdded, added.Names)
 		})
 	}
+}
+
+func TestACallTakesNoPositionalArgumentAfterANamedOne(t *testing.T) {
+	t.Parallel()
+
+	require.ErrorContains(t, analyseQueryError(t, "SELECT f(x := 1, 2)"), dialectkit.PositionalAfterNamedMessage)
+	require.ErrorContains(t, analyseQueryError(t, "SELECT f(x := 1, $1)"), dialectkit.PositionalAfterNamedMessage)
+	require.NoError(t, analyseQueryError(t, "SELECT f(1, x := 2, y := 3)"))
+	require.NoError(t, analyseQueryError(t, "SELECT f(x := g(1, 2))"))
 }

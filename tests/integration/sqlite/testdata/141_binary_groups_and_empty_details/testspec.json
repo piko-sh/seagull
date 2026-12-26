@@ -1,0 +1,3 @@
+{
+  "description": "Rows group by a binary column and by a nullable one held as a pointer, whose NULLs are one group, and a row an outer join matched is kept when its first columns are NULL: a declared NOT NULL column decides alone, and without one any value does."
+}

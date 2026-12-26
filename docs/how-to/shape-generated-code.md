@@ -166,6 +166,17 @@ go:
 
 A query reading other columns, such as one joining a second table, keeps its Row struct, as [rows read into a model or a shared row type](../reference/directives.md#rows-read-into-a-model-or-a-shared-row-type) explains.
 
+## Order struct fields by size
+
+The fields of a generated struct follow the order of the SQL, which can leave unused space between them. To order them by size, turn on `go.align_fields`:
+
+```yaml
+go:
+  align_fields: true
+```
+
+A struct then usually takes less memory, and the garbage collector has less of it to scan. It helps most for queries that return many rows. Two things change for your own code. `encoding/json` writes the fields in the new order, and a struct built without field names must name them. See [field order](../reference/generated-go.md#field-order-alignfields).
+
 ## Write doc comments from the SQL
 
 Comments you write in SQL can become Go doc comments, so the generated API documents itself. Turn on `go.doc_comments`:

@@ -1,0 +1,53 @@
+{
+  "visits_and_bookings": [
+    {
+      "id": 1
+    },
+    {
+      "id": 2
+    },
+    {
+      "id": 3
+    },
+    {
+      "id": 4
+    },
+    {
+      "id": 11
+    }
+  ],
+  "visits_by": [
+    {
+      "id": 1
+    }
+  ],
+  "visits_matching_null": [
+    {
+      "id": 4
+    }
+  ],
+  "visits_matching_value": [
+    {
+      "id": 2
+    }
+  ],
+  "visits_of": [
+    {
+      "id": 1
+    },
+    {
+      "id": 3
+    }
+  ],
+  "visits_since": [
+    {
+      "id": 2
+    },
+    {
+      "id": 3
+    },
+    {
+      "id": 4
+    }
+  ]
+}

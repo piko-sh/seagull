@@ -899,9 +899,9 @@ func (b *ScopeBuilder) addRawTableValuedFunctionsToScope(
 // Takes scope (*ScopeChain) which receives the derived table.
 //
 // Returns *Error which is an unknown-function warning when the columns cannot be
-// resolved, naming the call whose columns are not known, a Q070 error when the engine
-// panicked resolving them, an alias-count warning when surplus column aliases were
-// supplied, or nil.
+// resolved, naming the call whose columns are not known, an error in its place when the
+// call misnames or repeats an argument, a Q070 error when the engine panicked resolving
+// the columns, an alias-count warning when surplus column aliases were supplied, or nil.
 // Returns error which is the interruption that stopped the engine, in which case nothing
 // is registered.
 func (b *ScopeBuilder) addTableValuedFunction(
@@ -933,7 +933,32 @@ func (b *ScopeBuilder) addTableValuedFunction(
 		JoinKind:           reference.JoinKind,
 		Using:              nil,
 	}).columnsReason = columnsReason
+	if misnamed := b.misnamedTableCall(&reference); misnamed != nil {
+		return misnamed, nil
+	}
 	return columnDiagnostic, nil
+}
+
+// misnamedTableCall reports a FROM call that passes an argument by a name no overload of
+// a created function has, or passes two arguments by one name.
+//
+// Takes reference (*ast.RawTableValuedFunctionReference) which holds the calls.
+//
+// Returns *Error which is the unknown-function error of the first such call, or nil.
+func (b *ScopeBuilder) misnamedTableCall(reference *ast.RawTableValuedFunctionReference) *Error {
+	if b.TypeResolver == nil {
+		return nil
+	}
+	functions := b.TypeResolver.functionResolver
+	if problem := functions.misnamedArgument(reference.FunctionName, reference.Arguments); problem != nil {
+		return problem
+	}
+	for index := range reference.Functions {
+		if problem := functions.misnamedArgument(reference.Functions[index].FunctionName, reference.Functions[index].Arguments); problem != nil {
+			return problem
+		}
+	}
+	return nil
 }
 
 // tableCallTypers binds the FROM call's argument and overload resolution to the scope

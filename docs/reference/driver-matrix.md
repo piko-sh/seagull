@@ -18,7 +18,7 @@ The table compares what each driver API supports.
 |---|---|---|---|
 | Dialects | Every dialect | PostgreSQL family | ClickHouse |
 | `execresult` | `sql.Result`, refused on ClickHouse | `pgconn.CommandTag` | Refused |
-| `batch` | Multi-row INSERT, or one statement per item for a trailing clause | Chunked plain INSERT or one statement per item, in one `pgx.Batch` | Native batch or multi-row INSERT |
+| `batch` | Multi-row INSERT, or [one statement per item](query-commands.md#batch-execution) for some trailing clauses | Chunked plain INSERT or one statement per item, in one `pgx.Batch` | Native batch or multi-row INSERT |
 | `copyfrom` | Multi-row INSERT, returns `error` | COPY, returns `(int64, error)` | Native batch, returns `error` |
 | `kind: slice` | Expands an IN list. PostgreSQL-family lists of text, integers or booleans bind one array to `= ANY($1)`, and ClickHouse uses an Array parameter | Binds an array to `= ANY($1)` | Uses an Array parameter |
 | `prepared.go` | With `go.prepared: true`, except ClickHouse | Unavailable | Unavailable |

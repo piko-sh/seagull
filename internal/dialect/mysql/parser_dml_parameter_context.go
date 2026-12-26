@@ -179,6 +179,9 @@ func (p *parser) resolveContextFromPrecedingOperator(
 		}
 	}
 
+	if dialectkit.SignFollowsKeyword(&p.Cursor, parameterPosition-1, tokenIdentifier, "XOR", "REGEXP", "RLIKE", keywordDIV, keywordMOD) {
+		return sqlmodel.ParameterContextUnknown, nil, nil
+	}
 	if previousToken.Kind == tokenStar || (previousToken.Kind == tokenOperator && isArithmeticOperator(previousToken.Value)) ||
 		previousToken.IsKeyword(tokenIdentifier, keywordDIV) || previousToken.IsKeyword(tokenIdentifier, keywordMOD) {
 		columnReference := p.extractColumnReference(beforeOperator)

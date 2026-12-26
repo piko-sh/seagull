@@ -31,7 +31,6 @@ var helpersBulkArgumentsTemplate = Template{
 		"math",
 		"reflect",
 		"slices",
-		"bulkUnsafe unsafe",
 	},
 	Ignored: false,
 }
@@ -184,15 +183,7 @@ func helpersBulkArgumentsSglBulkStoreSharedText() ast.Decl {
 					closure(
 						"func(text string) bool",
 						ret(
-							op(
-								op(calls("len", id("text")), "!=", calls("len", id("first"))),
-								"||",
-								op(
-									calls("bulkUnsafe.StringData", id("text")),
-									"!=",
-									calls("bulkUnsafe.StringData", id("first")),
-								),
-							),
+							op(id("text"), "!=", id("first")),
 						),
 					),
 				),
@@ -543,17 +534,9 @@ func helpersBulkArgumentsSglBulkIntegerText() ast.Decl {
 		"func[I ~int | ~int16 | ~int32 | ~int64 | ~uint | ~uint16 | ~uint32 | ~uint64 | ~uintptr, S ~string](previous *sglBulkText, id I, text S) (number, value any)",
 		when(
 			op(
-				op(
-					op(sel("previous.boxed"), "!=", id("nil")),
-					"&&",
-					op(calls("len", sel("previous.text")), "==", calls("len", id("text"))),
-				),
+				op(sel("previous.boxed"), "!=", id("nil")),
 				"&&",
-				op(
-					calls("bulkUnsafe.StringData", sel("previous.text")),
-					"==",
-					calls("bulkUnsafe.StringData", calls("string", id("text"))),
-				),
+				op(sel("previous.text"), "==", calls("string", id("text"))),
 			),
 			ret(id("id"), sel("previous.boxed")),
 		),
@@ -699,17 +682,9 @@ func helpersBulkArgumentsSglBulkPageText() ast.Decl {
 		"func(memo *sglBulkText, text string) any",
 		when(
 			op(
-				op(
-					op(sel("memo.boxed"), "==", id("nil")),
-					"||",
-					op(calls("len", sel("memo.text")), "!=", calls("len", id("text"))),
-				),
+				op(sel("memo.boxed"), "==", id("nil")),
 				"||",
-				op(
-					calls("bulkUnsafe.StringData", sel("memo.text")),
-					"!=",
-					calls("bulkUnsafe.StringData", id("text")),
-				),
+				op(sel("memo.text"), "!=", id("text")),
 			),
 			assign(exprs(sel("memo.text"), sel("memo.boxed")), "=", id("text"), id("text")),
 		),

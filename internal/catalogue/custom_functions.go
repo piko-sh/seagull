@@ -181,6 +181,7 @@ func convertCustomFunction(
 	return &sqlmodel.Function{
 		Name:                   config.Name,
 		Arguments:              arguments,
+		ArgumentReadings:       nil,
 		ReturnType:             engine.NormaliseTypeName(config.ReturnType),
 		IsAggregate:            config.IsAggregate,
 		IsWindowOnly:           false,

@@ -116,6 +116,7 @@ func fullyPopulatedCatalogue() *sqlmodel.Catalogue {
 		sqlmodel.FunctionNullableCalledOnNull,
 		sqlmodel.WithFunctionName("f"),
 	)
+	function.ArgumentReadings = []sqlmodel.ArgumentReading{{Type: fullyPopulatedType(), Nullable: true}}
 	schema := newEmptySchema("public")
 	schema.Tables["t"] = &sqlmodel.Table{
 		Name:              "t",

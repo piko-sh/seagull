@@ -26,6 +26,7 @@ import (
 	"seagull.sh/seagull/internal/diag"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit/emitkit"
+	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -193,6 +194,74 @@ func TestRowColumnsMapsEachItemToItsParameterByPosition(t *testing.T) {
 			if testCase.ok {
 				require.Equal(t, testCase.want, columns)
 			}
+		})
+	}
+}
+
+func TestCheckCompleteRefusesACountThatSaysNothingAboutEachItem(t *testing.T) {
+	t.Parallel()
+
+	row := insertBirds(parameter(0), text(", "), parameter(1))
+	testCases := []struct {
+		name     string
+		want     string
+		command  sqlmodel.QueryCommand
+		segments []sqlmodel.SQLSegment
+		outputs  []sqlmodel.OutputColumn
+		complete bool
+	}{
+		{name: "an INSERT of one row", command: sqlmodel.QueryCommandBatch, segments: row, complete: true},
+		{name: "a batch that does not ask", command: sqlmodel.QueryCommandBatch, segments: []sqlmodel.SQLSegment{text("DELETE FROM birds")}},
+		{name: "an UPDATE", command: sqlmodel.QueryCommandBatch, segments: []sqlmodel.SQLSegment{text("UPDATE birds SET name = "), parameter(0)},
+			complete: true, want: "each item can write any number of rows"},
+		{name: "an INSERT that returns rows", command: sqlmodel.QueryCommandBatch, segments: row, outputs: []sqlmodel.OutputColumn{{Name: "id"}},
+			complete: true, want: "the statement returns rows"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			query := batchQuery(testCase.command, testCase.segments...)
+			query.Complete, query.OutputColumns = testCase.complete, testCase.outputs
+			problems := emitkit.CheckComplete(query)
+
+			if testCase.want == "" {
+				require.Empty(t, problems)
+				return
+			}
+			require.Len(t, problems, 1)
+			require.Equal(t, diag.CodeEmitterUnsupported, problems[0].Code)
+			require.Equal(t, diag.SeverityError, problems[0].Severity)
+			require.Contains(t, problems[0].Message, testCase.want)
+		})
+	}
+}
+
+func TestUpdatesConflictingRowsKnowsEverySpellingOfAnUpsert(t *testing.T) {
+	t.Parallel()
+
+	rules := &sqllex.Rules{}
+	testCases := []struct {
+		name    string
+		before  string
+		after   string
+		updates bool
+	}{
+		{name: "a plain INSERT", before: "INSERT INTO birds (id) VALUES "},
+		{name: "a skipped conflict", before: "INSERT INTO birds (id) VALUES ", after: " ON CONFLICT DO NOTHING"},
+		{name: "an updated conflict", before: "INSERT INTO birds (id) VALUES ", after: " ON CONFLICT (id) DO UPDATE SET id = excluded.id", updates: true},
+		{name: "a duplicate key after VALUE", before: "INSERT INTO birds (id) VALUE ", after: " ON DUPLICATE KEY UPDATE id = VALUES(id)", updates: true},
+		{name: "REPLACE INTO", before: "REPLACE INTO birds (id) VALUES ", updates: true},
+		{name: "INSERT OR REPLACE", before: "INSERT OR REPLACE INTO birds (id) VALUES ", updates: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			query := batchQuery(sqlmodel.QueryCommandBatch, text(testCase.before), values(parameter(0)), text(testCase.after))
+			query.SQL = testCase.before + "(?)" + testCase.after
+
+			require.Equal(t, testCase.updates, emitkit.UpdatesConflictingRows(query, rules))
 		})
 	}
 }

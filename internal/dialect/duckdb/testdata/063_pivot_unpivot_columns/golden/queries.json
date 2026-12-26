@@ -222,7 +222,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "cod",
-        "Nullable": true,
         "Number": 1,
         "SQLType": {
           "Category": "integer",

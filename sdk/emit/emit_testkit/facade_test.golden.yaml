@@ -33,5 +33,7 @@ Suite: |- # Kind: Struct
       // Field
       Dialects []dialect.Dialect
       // Field
+      UpsertsInOrder []string
+      // Field
       Corpora []emittest.Corpus
   }

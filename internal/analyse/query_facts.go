@@ -64,6 +64,7 @@ func queryFacts(query *sqlmodel.AnalysedQuery, raw *ast.RawQueryAnalysis, block 
 		IsDynamic:       query.IsDynamic,
 		DynamicRuntime:  query.DynamicRuntime,
 		Optional:        query.Optional,
+		Complete:        query.Complete,
 	}
 	items := raw.Spans.ProjectionItems
 	if raw.HasReturning {

@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 )
 
 func TestArrayConstructorsReadAsCallsOfTheConstructor(t *testing.T) {
@@ -139,4 +140,13 @@ func TestACastTargetReadsItsSchemaQualifierAndBoundedArrayBrackets(t *testing.T)
 			require.Equal(t, testCase.wantEngineName, analysis.ParameterReferences[0].CastType.EngineName)
 		})
 	}
+}
+
+func TestACallTakesNoPositionalArgumentAfterANamedOne(t *testing.T) {
+	t.Parallel()
+
+	require.ErrorContains(t, analyseQueryError(t, "SELECT f(x => 1, 2)"), dialectkit.PositionalAfterNamedMessage)
+	require.ErrorContains(t, analyseQueryError(t, "SELECT f(x => 1, $1)"), dialectkit.PositionalAfterNamedMessage)
+	require.NoError(t, analyseQueryError(t, "SELECT f(1, x => 2, y => 3)"))
+	require.NoError(t, analyseQueryError(t, "SELECT f(x => g(1, 2))"))
 }

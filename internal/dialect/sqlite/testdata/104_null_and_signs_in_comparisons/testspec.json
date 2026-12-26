@@ -1,0 +1,4 @@
+{
+  "description": "A parameter in a plain comparison, IN or BETWEEN is not nullable when its column is, because NULL would match no row there. A null-safe comparison with a nullable column, or a test of the parameter for NULL, keeps it nullable. A parameter in a later arm of a UNION inside a derived table or a CTE is typed from that arm's column. A sign before a parameter leaves its type and its use as a row count alone",
+  "expectedDiagnosticCount": 0
+}

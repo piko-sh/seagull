@@ -172,18 +172,21 @@ func prepareReplay(ctx context.Context, bound *dialect.AnalysisDialect, prefixes
 	})
 }
 
-// finishReplay returns the catalogue a replay built, each function marked with the data
-// access of the functions it calls. A panic in the dialect while its built-in functions
-// are read is an unlocated Q070 error.
+// finishReplay returns the catalogue a replay built, with its functions completed.
+//
+// Each function is marked with the data access of the functions it calls and with how its
+// body reads the arguments it declares no type for. A panic in the dialect while it reads
+// such a body is a Q070 error at the function, and one while its built-in functions are
+// read is an unlocated Q070 error.
 //
 // Takes engine (dialect.DialectPort) which provides the built-in functions.
 // Takes builder (*catalogueBuilder) which applied the DDL.
 //
 // Returns *sqlmodel.Catalogue which holds the built schema state.
-// Returns []diag.SourceError which holds the error for a panic, or nothing.
+// Returns []diag.SourceError which holds an error for each panic, or nothing.
 func finishReplay(ctx context.Context, engine dialect.DialectPort, builder *catalogueBuilder) (*sqlmodel.Catalogue, []diag.SourceError) {
 	catalogue := builder.Catalogue()
-	var diagnostics []diag.SourceError
+	diagnostics := builder.recordArgumentReadings(ctx)
 	builtins, builtinsError := panicguard.RunValue(ctx, "catalogue: read built-in functions", func() (*ast.FunctionCatalogue, error) {
 		return engine.BuiltinFunctions(), nil
 	})

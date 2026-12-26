@@ -469,7 +469,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "price",
-        "Nullable": true,
         "Number": 1,
         "Origin": {
           "Column": "price",

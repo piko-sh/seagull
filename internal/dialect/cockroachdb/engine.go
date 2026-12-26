@@ -101,7 +101,8 @@ var (
 		"hash_numeric", "hash_numeric_extended", "hashbpchar", "hashbpcharextended",
 		"hashname", "hashnameextended", "hash_array", "hash_array_extended",
 		"hash_record", "hash_record_extended", "pg_sleep_for", "pg_sleep_until",
-		"pg_postmaster_start_time", "pg_conf_load_time",
+		"pg_postmaster_start_time", "pg_conf_load_time", "pg_cancel_backend",
+		"pg_terminate_backend",
 	}
 
 	// retypedFunctions names the PostgreSQL built-in functions CockroachDB 26.4 has with

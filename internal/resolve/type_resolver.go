@@ -181,6 +181,7 @@ func (r *TypeResolver) ResolveParameters(
 			clauseExpressions: rawAnalysis.ClauseExpressions,
 			assigned:          classifyAssignedParameters(rawAnalysis),
 			compared:          r.collectComparedParameters(ctx, rawAnalysis, scope),
+			nullability:       comparedNullability{columns: nil, uncast: nil},
 		})
 	}
 
@@ -194,9 +195,11 @@ func (r *TypeResolver) ResolveParameters(
 	}
 	r.resolveSubqueryParameters(ctx, rawAnalysis, scope, pass)
 
-	flat := flatParameterPass{scope: scope, armScopes: r.compoundArmScopes(ctx, rawAnalysis, scope), skip: subqueryParameters}
+	flat := flatParameterPass{scope: scope, arms: r.compoundArms(ctx, rawAnalysis, scope), skip: subqueryParameters}
+	r.resolveArmParameters(ctx, flat.arms, pass)
 	rawParameters = assignPositionalTargets(rawParameters, positionalTargets(rawAnalysis, scope))
 	diagnostics := r.mergeRawParameters(ctx, rawParameters, flat, hintsByNumber, hintsByName, parameterTypes)
+	r.settleNullability(parameterTypes)
 
 	markQuantifiedArrays(parameterTypes, rawAnalysis)
 	r.applyParameterHints(parameterTypes, hints)
@@ -453,15 +456,15 @@ func (r *TypeResolver) resolveExpressionOutput(
 	return []sqlmodel.OutputColumn{output}, problem, nil
 }
 
-// compoundArmScopes builds a child scope with each compound branch's own relations.
+// compoundArms builds a child scope with each compound branch's own relations.
 //
 // At MaxExpressionResolveDepth it records a depth warning and creates no scopes.
 //
 // Takes rawAnalysis (*ast.RawQueryAnalysis) which is the query, or nil.
 // Takes scope (*ScopeChain) which is the query's scope.
 //
-// Returns []*ScopeChain which holds one scope per arm, or nil for a query of one arm.
-func (r *TypeResolver) compoundArmScopes(ctx context.Context, rawAnalysis *ast.RawQueryAnalysis, scope *ScopeChain) []*ScopeChain {
+// Returns []compoundArm which holds the other arms, or nil for a query of one arm.
+func (r *TypeResolver) compoundArms(ctx context.Context, rawAnalysis *ast.RawQueryAnalysis, scope *ScopeChain) []compoundArm {
 	if rawAnalysis == nil || len(rawAnalysis.CompoundBranches) == 0 {
 		return nil
 	}
@@ -469,46 +472,26 @@ func (r *TypeResolver) compoundArmScopes(ctx context.Context, rawAnalysis *ast.R
 		r.ScopeBuilder().noteSilentDepthLimit()
 		return nil
 	}
-	scopes := make([]*ScopeChain, 0, len(rawAnalysis.CompoundBranches))
+	arms := make([]compoundArm, 0, len(rawAnalysis.CompoundBranches))
 	for index := range rawAnalysis.CompoundBranches {
-		arm := rawAnalysis.CompoundBranches[index].Query
-		if arm == nil {
+		query := rawAnalysis.CompoundBranches[index].Query
+		if query == nil {
 			continue
 		}
 		armScope := NewScopeChain(ScopeKindSubquery, scope)
-		r.ScopeBuilder().addRawTablesToScope(ctx, arm, armScope)
-		scopes = append(scopes, armScope)
+		r.ScopeBuilder().addRawTablesToScope(ctx, query, armScope)
+		arms = append(arms, compoundArm{
+			query: query, scope: armScope, counts: countReferences(query.ParameterReferences),
+			arms: r.compoundArms(ctx, query, armScope),
+		})
 	}
-	return scopes
-}
-
-// resolveParameterInArms types a parameter the query's scope could not in the scope of
-// the first other arm of a compound query that resolves it, as a parameter a later arm
-// compares with a column of that arm's own relations needs.
-//
-// Takes raw (ast.RawParameterReference) which is the parameter.
-// Takes armScopes ([]*ScopeChain) which holds the arms' scopes.
-//
-// Returns sqlType (sqlmodel.SQLType) which is the parameter's type.
-// Returns nullable (bool) which is true when the parameter is nullable.
-// Returns found (bool) which is false when no arm resolves the parameter.
-func (r *TypeResolver) resolveParameterInArms(
-	ctx context.Context,
-	raw ast.RawParameterReference,
-	armScopes []*ScopeChain,
-) (sqlType sqlmodel.SQLType, nullable bool, found bool) {
-	for _, armScope := range armScopes {
-		armType, armNullable, err := r.resolveParameterType(ctx, raw, armScope)
-		if err == nil {
-			return armType, armNullable, true
-		}
-	}
-	return sqlmodel.SQLType{}, false, false
+	return arms
 }
 
 // mergeRawParameters resolves and merges parameter references, promoting types for
-// repeated numbers and using compound-branch scopes when necessary. Parameters already
-// typed in subqueries are skipped, and COALESCE fallbacks remain nullable.
+// repeated numbers and typing each reference in the scope of the compound arm that holds
+// it. A parameter already typed in a subquery keeps its type, though an assignment of
+// NULL makes it nullable, and COALESCE fallbacks remain nullable.
 //
 // Takes rawParameters ([]ast.RawParameterReference) which specifies the unresolved
 // references.
@@ -530,17 +513,19 @@ func (r *TypeResolver) mergeRawParameters(
 	parameterTypes map[int]*sqlmodel.QueryParameter,
 ) []*Error {
 	problems := problemSet{diagnostics: nil, reported: make(map[Error]bool)}
-	scope := flat.scope
 	directTypes := make(map[int]sqlmodel.SQLType)
+	holders := newParameterHolders(rawParameters, flat.scope, flat.arms)
 
 	for _, raw := range rawParameters {
 		if ctx.Err() != nil {
 			return problems.diagnostics
 		}
+		scope := holders.next(raw)
 		if flat.skip[raw.Number] {
+			r.noteAssignedNull(ctx, parameterTypes[raw.Number], raw, scope)
 			continue
 		}
-		sqlType, nullable, resolveError := r.typeFlatParameter(ctx, raw, flat)
+		sqlType, nullable, resolveError := r.typeFlatParameter(ctx, raw, scope)
 		if resolveError != nil {
 			problems.add(r.locateColumnProblem(asError(resolveError), raw.ColumnReference))
 		}
@@ -592,6 +577,7 @@ func (r *TypeResolver) upsertParameterType(
 	hintsByNumber map[int]*ParameterHint,
 	hintsByName map[string]*ParameterHint,
 ) {
+	nullable = r.deferNullability(raw, nullable)
 	if existing, exists := parameterTypes[raw.Number]; exists {
 		if raw.Name != "" {
 			existing.Placeholder = raw.Name
@@ -816,7 +802,7 @@ func (r *TypeResolver) parameterContextType(ctx context.Context, raw ast.RawPara
 		return r.resolveColumnReferencedParameterType(raw, scope)
 	}
 	if compared, found := r.params.compared.values[raw.Number]; found {
-		return compared.sqlType, compared.nullable, nil
+		return compared.sqlType, compared.nullable || r.passedWhereNullCounts(raw), nil
 	}
 
 	if embedded {
@@ -826,6 +812,20 @@ func (r *TypeResolver) parameterContextType(ctx context.Context, raw ast.RawPara
 		return r.resolveFunctionArgumentParameterType(raw)
 	}
 	return r.resolveContextOnlyParameterType(raw.Context), false, nil
+}
+
+// passedWhereNullCounts reports whether a use passes a parameter to a function that takes
+// NULL there as a value.
+//
+// Takes raw (ast.RawParameterReference) which is the use.
+//
+// Returns bool which is true for such an argument.
+func (r *TypeResolver) passedWhereNullCounts(raw ast.RawParameterReference) bool {
+	if raw.EnclosingFunctionName == "" {
+		return false
+	}
+	_, nullable, _ := r.resolveFunctionArgumentParameterType(raw)
+	return nullable
 }
 
 // resolveFunctionArgumentParameterType types a parameter passed to a function from the
@@ -1012,6 +1012,21 @@ type catalogueColumnMatch struct {
 	nullable bool
 }
 
+// compoundArm is one arm of a compound query after the first.
+type compoundArm struct {
+	// query is the arm.
+	query *ast.RawQueryAnalysis
+
+	// scope holds the arm's own relations.
+	scope *ScopeChain
+
+	// counts holds, by identity, how many parameter references the arm has.
+	counts map[parameterIdentity]int
+
+	// arms holds the other arms of an arm that is itself a compound query.
+	arms []compoundArm
+}
+
 // flatParameterPass is what the flat pass over a query's parameters resolves them in.
 type flatParameterPass struct {
 	// scope is the query's scope.
@@ -1020,9 +1035,9 @@ type flatParameterPass struct {
 	// skip holds the parameter numbers the subquery pass typed already.
 	skip map[int]bool
 
-	// armScopes holds the scopes of the other arms of a compound query, in which a parameter
-	// the query's scope cannot resolve is looked for, or nil for a query of one arm.
-	armScopes []*ScopeChain
+	// arms holds the other arms of a compound query, each of which types the parameters it
+	// holds, or nil for a query of one arm.
+	arms []compoundArm
 }
 
 // unresolvedOutputColumn is the column a projection that cannot be resolved stands for,

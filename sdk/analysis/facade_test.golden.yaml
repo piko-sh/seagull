@@ -185,6 +185,8 @@ Query: |- # Kind: Struct
       DynamicRuntime bool
       // Field
       Optional bool
+      // Field
+      Complete bool
   }
 QueryCommand: sqlmodel.QueryCommand # Kind: Type
 QueryCommandAsyncExec: sqlmodel.QueryCommand # Kind: Type

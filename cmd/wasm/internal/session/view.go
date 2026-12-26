@@ -247,6 +247,9 @@ type ConfigView struct {
 	// ReuseModels is go.reuse_models.
 	ReuseModels bool `json:"reuseModels"`
 
+	// AlignFields is go.align_fields.
+	AlignFields bool `json:"alignFields"`
+
 	// WrapErrors is go.wrap_errors.
 	WrapErrors bool `json:"wrapErrors"`
 }

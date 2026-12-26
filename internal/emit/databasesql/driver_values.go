@@ -210,7 +210,7 @@ func overrideBindsAsText(profile *driverProfile, parameter *sqlmodel.QueryParame
 		return false
 	}
 	goType := gogen.ChosenGoType(types, gomodel.ParameterOverride(types, parameter), parameter.SQLType, parameter.Nullable)
-	return !gogen.PredeclaredGoType(goType) || holdsBytes(goType)
+	return !gogen.PredeclaredGoType(goType) || gogen.HoldsBytes(goType)
 }
 
 // bindsAsDriverBinary reports a binary parameter whose Go type an override chose, which
@@ -232,16 +232,6 @@ func bindsAsDriverBinary(profile *driverProfile, parameter *sqlmodel.QueryParame
 	}
 	return gogen.OverrideChosen(types, gomodel.ParameterOverride(types, parameter), parameter.SQLType) &&
 		!gogen.PredeclaredGoType(gogen.ChosenGoType(types, gomodel.ParameterOverride(types, parameter), parameter.SQLType, parameter.Nullable))
-}
-
-// holdsBytes reports whether a predeclared Go type is a byte slice or a pointer to one.
-//
-// Takes goType (gomodel.GoType) which is the Go type.
-//
-// Returns bool which is true for []byte and *[]byte.
-func holdsBytes(goType gomodel.GoType) bool {
-	name := strings.TrimPrefix(goType.Name, "*")
-	return name == "[]byte" || name == "[]uint8"
 }
 
 // holdsMapOrStruct reports whether a type is a MAP or a STRUCT, or a list whose elements,

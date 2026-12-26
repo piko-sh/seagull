@@ -97,6 +97,9 @@ const (
 	// keywordNATURAL is the SQL NATURAL join keyword.
 	keywordNATURAL = "NATURAL"
 
+	// keywordMATERIALIZED is the SQLite MATERIALIZED hint of a common table expression.
+	keywordMATERIALIZED = "MATERIALIZED"
+
 	// keywordNOT is the SQL NOT boolean operator.
 	keywordNOT = "NOT"
 

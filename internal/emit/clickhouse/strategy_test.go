@@ -84,8 +84,7 @@ INSERT INTO events (id, host, note, day, in_stock) VALUES ({id:UInt64}, {host:St
 )
 
 var (
-	namedValuePattern = regexp.MustCompile(`clickhouse\.Named\("([^"]+)"`)
-
+	namedValuePattern        = regexp.MustCompile(`clickhouse\.Named\("([^"]+)"`)
 	bracedPlaceholderPattern = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*):`)
 )
 

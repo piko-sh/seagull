@@ -58,6 +58,14 @@
       "Functions": {
         "harbour_landings": [
           {
+            "ArgumentReadings": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "varchar"
+                }
+              }
+            ],
             "Arguments": [
               {
                 "Name": "name",

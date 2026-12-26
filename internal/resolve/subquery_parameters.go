@@ -88,11 +88,13 @@ type subqueryParameterPass struct {
 // same number is never suppressed.
 //
 // Every number taken over here is recorded in pass.handled so the outer flat pass in
-// mergeRawParameters skips it, which both prevents a stale unknown-column diagnostic and
-// stops the outer pass overwriting the correctly scoped type. A parameter the subquery's
-// scope cannot type is left to the flat pass, which reports what it cannot resolve, so
-// this pass reports nothing itself. The subqueries of a query nested
-// MaxExpressionResolveDepth or more levels deep are left to the flat pass too.
+// mergeRawParameters keeps the type found here, which both prevents a stale
+// unknown-column diagnostic and stops the outer pass overwriting the correctly scoped
+// type. The outer pass may still make the parameter nullable, for a NULL the query
+// assigns. A parameter the subquery's scope cannot type is left to the flat pass, which
+// reports what it cannot resolve, so this pass reports nothing itself. The subqueries of
+// a query nested MaxExpressionResolveDepth or more levels deep are left to the flat pass
+// too.
 //
 // Takes raw (*ast.RawQueryAnalysis) which is the query whose subqueries are walked.
 // Takes scope (*ScopeChain) which is the enclosing scope (each subquery scope's parent).
@@ -122,8 +124,8 @@ func (r *TypeResolver) resolveSubqueryParameters(
 //
 // A parameter is taken over only when it is not owned by a deeper subquery, its identity
 // is present in pass.rootIdentities (the identity guard on resolveSubqueryParameters) and
-// the subquery's scope types it. Every number taken over is recorded in pass.handled so
-// the outer flat pass skips it.
+// the scope of the arm that holds it types it. Every number taken over is recorded in
+// pass.handled so the outer flat pass keeps its type.
 //
 // Takes subquery (*ast.RawQueryAnalysis) which is the direct subquery to type.
 // Takes scope (*ScopeChain) which is the enclosing scope (the subquery scope's parent).
@@ -138,16 +140,20 @@ func (r *TypeResolver) resolveOneSubqueryParameters(
 	subqueryScope := NewScopeChain(ScopeKindSubquery, scope)
 	r.ScopeBuilder().addRawTablesToScope(ctx, subquery, subqueryScope)
 	r.addComparedParameters(r.collectComparedParameters(ctx, subquery, subqueryScope))
+	arms := r.compoundArms(ctx, subquery, subqueryScope)
+	r.resolveArmParameters(ctx, arms, pass)
 
+	holders := newParameterHolders(subquery.ParameterReferences, subqueryScope, arms)
 	deeper := directSubqueryParameterNumbers(subquery)
 	for _, rawParameter := range subquery.ParameterReferences {
+		holder := holders.next(rawParameter)
 		if deeper[rawParameter.Number] {
 			continue
 		}
 		if !pass.rootIdentities[identityOf(rawParameter)] {
 			continue
 		}
-		sqlType, nullable, resolveError := r.resolveParameterType(ctx, rawParameter, subqueryScope)
+		sqlType, nullable, resolveError := r.resolveParameterType(ctx, rawParameter, holder)
 
 		if resolveError != nil || rawParameter.ColumnReference == nil {
 			continue
@@ -157,10 +163,157 @@ func (r *TypeResolver) resolveOneSubqueryParameters(
 		r.upsertParameterType(
 			pass.parameterTypes, rawParameter, sqlType, nullable, pass.hintsByNumber, pass.hintsByName,
 		)
-		r.recordParameterColumn(pass.parameterTypes[rawParameter.Number], rawParameter, subqueryScope, repeated)
+		r.recordParameterColumn(pass.parameterTypes[rawParameter.Number], rawParameter, holder, repeated)
 	}
 
 	r.resolveSubqueryParameters(ctx, subquery, subqueryScope, pass)
+}
+
+// resolveArmParameters collects what the other arms of a compound query compare their
+// parameters with, and types the parameters of the subqueries the arms hold.
+//
+// Takes arms ([]compoundArm) which are the arms.
+// Takes pass (*subqueryParameterPass) which carries the accumulators and the identity
+// guard.
+func (r *TypeResolver) resolveArmParameters(ctx context.Context, arms []compoundArm, pass *subqueryParameterPass) {
+	for _, arm := range arms {
+		if ctx.Err() != nil {
+			return
+		}
+		r.addComparedParameters(r.collectComparedParameters(ctx, arm.query, arm.scope))
+		r.resolveSubqueryParameters(ctx, arm.query, arm.scope, pass)
+		r.resolveArmParameters(ctx, arm.arms, pass)
+	}
+}
+
+// parameterHolders finds the arm of a compound query that holds each of its parameter
+// references. The dialects list a query's own references first, and then those of each
+// other arm in turn, so equal references are told apart by their order.
+type parameterHolders struct {
+	// scope is the query's own scope.
+	scope *ScopeChain
+
+	// seen counts, by identity, the references already placed.
+	seen map[parameterIdentity]int
+
+	// counts holds, by identity, how many references the query has.
+	counts map[parameterIdentity]int
+
+	// arms holds the query's other arms.
+	arms []compoundArm
+}
+
+// newParameterHolders prepares to place the references of one query.
+//
+// Takes references ([]ast.RawParameterReference) which holds the query's references.
+// Takes scope (*ScopeChain) which is the query's own scope.
+// Takes arms ([]compoundArm) which holds its other arms.
+//
+// Returns *parameterHolders which places the references.
+func newParameterHolders(references []ast.RawParameterReference, scope *ScopeChain, arms []compoundArm) *parameterHolders {
+	return &parameterHolders{scope: scope, seen: make(map[parameterIdentity]int), counts: countReferences(references), arms: arms}
+}
+
+// next returns the scope the next reference is read in. Call it once for each reference,
+// in order.
+//
+// Takes raw (ast.RawParameterReference) which is the reference.
+//
+// Returns *ScopeChain which is the scope of the arm that holds the reference, or of the
+// first arm that has the column when that one does not.
+func (holders *parameterHolders) next(raw ast.RawParameterReference) *ScopeChain {
+	if raw.ColumnReference == nil || len(holders.arms) == 0 {
+		return holders.scope
+	}
+	identity := identityOf(raw)
+	occurrence := holders.seen[identity]
+	holders.seen[identity]++
+	holder := scopeOfOccurrence(identity, occurrence, holders.counts, holders.scope, holders.arms)
+	if holdsColumn(holder, raw.ColumnReference) {
+		return holder
+	}
+	if holder, found := columnHolder(raw.ColumnReference, holders.scope, holders.arms); found {
+		return holder
+	}
+	return holders.scope
+}
+
+// scopeOfOccurrence returns the scope of the arm holding one of several equal references.
+//
+// Takes identity (parameterIdentity) which identifies the reference.
+// Takes occurrence (int) which is its zero-based position among the equal ones.
+// Takes counts (map[parameterIdentity]int) which holds how many references the query has.
+// Takes scope (*ScopeChain) which is the query's own scope.
+// Takes arms ([]compoundArm) which holds its other arms.
+//
+// Returns *ScopeChain which is the scope.
+func scopeOfOccurrence(
+	identity parameterIdentity,
+	occurrence int,
+	counts map[parameterIdentity]int,
+	scope *ScopeChain,
+	arms []compoundArm,
+) *ScopeChain {
+	own := counts[identity]
+	for _, arm := range arms {
+		own -= arm.counts[identity]
+	}
+	occurrence -= max(own, 0)
+	if occurrence < 0 {
+		return scope
+	}
+	for _, arm := range arms {
+		held := arm.counts[identity]
+		if occurrence < held {
+			return scopeOfOccurrence(identity, occurrence, arm.counts, arm.scope, arm.arms)
+		}
+		occurrence -= held
+	}
+	return scope
+}
+
+// countReferences counts the equal references of a query.
+//
+// Takes references ([]ast.RawParameterReference) which holds the references.
+//
+// Returns map[parameterIdentity]int which holds how many there are of each identity.
+func countReferences(references []ast.RawParameterReference) map[parameterIdentity]int {
+	counts := make(map[parameterIdentity]int, len(references))
+	for index := range references {
+		counts[identityOf(references[index])]++
+	}
+	return counts
+}
+
+// columnHolder returns the first scope of a compound query that has a column.
+//
+// Takes reference (*ast.ColumnReference) which names the column.
+// Takes scope (*ScopeChain) which is the query's own scope.
+// Takes arms ([]compoundArm) which holds its other arms.
+//
+// Returns *ScopeChain which is the scope.
+// Returns bool which is false when none has the column.
+func columnHolder(reference *ast.ColumnReference, scope *ScopeChain, arms []compoundArm) (*ScopeChain, bool) {
+	if holdsColumn(scope, reference) {
+		return scope, true
+	}
+	for _, arm := range arms {
+		if holder, found := columnHolder(reference, arm.scope, arm.arms); found {
+			return holder, true
+		}
+	}
+	return nil, false
+}
+
+// holdsColumn reports whether a scope resolves a column.
+//
+// Takes scope (*ScopeChain) which is the scope.
+// Takes reference (*ast.ColumnReference) which names the column.
+//
+// Returns bool which is true when it does.
+func holdsColumn(scope *ScopeChain, reference *ast.ColumnReference) bool {
+	column, _, err := scope.ResolveColumn(reference.TableAlias, reference.ColumnName)
+	return err == nil && column != nil
 }
 
 // identityOf derives the parameterIdentity of a raw parameter reference.

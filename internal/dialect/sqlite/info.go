@@ -59,6 +59,7 @@ var (
 		Execution:  dialect.PlaceholderSigil{Prefix: "?", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
 		Positional: dialect.PlaceholderSigil{},
 		NamePrefix: "",
+		CountsBare: true,
 	}
 
 	// jsonPathFunctions are the functions that read a path from a JSON column that a runtime

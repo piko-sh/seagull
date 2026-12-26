@@ -1,0 +1,4 @@
+{
+  "description": "Blobs a subquery may not find, with either driver: a go_type of []byte reads a missing one as a nil pointer and database/sql.Null[[]byte] as an invalid value, so neither looks like an empty blob; a stream sharing its row between rows leaves the blobs it already yielded alone.",
+  "expectedDiagnostics": []
+}

@@ -167,7 +167,7 @@ func findFile(t *testing.T, files []gomodel.GeneratedFile, name string) gomodel.
 }
 
 func TestEmitQuerierShape(t *testing.T) {
-	result, err := emitkit.Querier("testpkg", nativeQuerier, false, nil)
+	result, err := emitkit.Querier("testpkg", nativeQuerier, "sgl", false, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "querier.go", result.Name)
 

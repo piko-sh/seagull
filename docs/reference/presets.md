@@ -68,6 +68,7 @@ matching `sgl.yaml` keys.
 | `NullablePointers` | Writes a nullable value as a pointer, `*T`, rather than as the generated `Null[T]`. |
 | `DocComments` | Includes query descriptions and schema comments as Go documentation. |
 | `ReuseModels` | Reuses a table model when the analysed result matches it. |
+| `AlignFields` | Orders the fields of generated structs to usually take less memory, rather than as the SQL orders its columns. |
 | `KeepStars` | Preserves `SELECT *`, `RETURNING *` and `table.*` instead of expanding their columns. |
 | `WrapErrors` | Labels every error a generated method returns with the error prefix and the method's name, such as `sgl: GetUser: sql: no rows in result set`, keeping the error beneath for `errors.Is` and `errors.As`, and adds `error_wrapping.go`. |
 

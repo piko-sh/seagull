@@ -217,7 +217,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "score",
-        "Nullable": true,
         "Number": 1,
         "Origin": {
           "Column": "score",

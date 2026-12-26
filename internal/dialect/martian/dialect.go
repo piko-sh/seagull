@@ -159,7 +159,7 @@ func (*Dialect) Info() dialect.Info {
 			Name:             Name,
 			Family:           Name,
 			OperatorFeatures: nil,
-			Placeholders:     dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{placeholder}, Execution: placeholder, Positional: dialect.PlaceholderSigil{}, NamePrefix: ""},
+			Placeholders:     dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{placeholder}, Execution: placeholder, Positional: dialect.PlaceholderSigil{}, NamePrefix: "", CountsBare: false},
 			Identifiers:      sqlmodel.IdentifierCase{Unquoted: sqlmodel.IdentifierFoldingUpper, Insensitive: false},
 			Returning:        0,
 			IdentifierQuote:  dialect.IdentifierQuote{Open: "[", Close: "]"},

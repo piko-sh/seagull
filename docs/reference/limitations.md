@@ -102,6 +102,8 @@ SQLite permits values with a different storage class from a column’s declared 
 
 The supplied schema has no identity for an attached catalogue, so a reference to `catalogue.schema.table` receives Q003 with reason `not_modelled`, including in a subquery. A migration targeting it leaves local objects intact. Dotted struct fields still resolve in the query’s own scope.
 
+An argument of a table macro stays `any` when the macro's body gives the same name to an alias without writing `AS`. Write `AS` before the alias, or name the type with [`type:`](directives.md#sglparamname-type-nullable-default).
+
 ## ClickHouse
 
 The server can return values for which clickhouse-go has no matching reader, so an opaque aggregate state needs a scalar representation such as `toString` or `finalizeAggregation`. Server settings can also affect tuple naming and JSON output.

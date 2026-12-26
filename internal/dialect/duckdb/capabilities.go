@@ -44,4 +44,6 @@ var (
 	_ dialect.UntypedArgumentPort = (*Dialect)(nil)
 
 	_ dialect.OperatorRequirementPort = (*Dialect)(nil)
+
+	_ dialect.ArgumentReadingPort = (*Dialect)(nil)
 )

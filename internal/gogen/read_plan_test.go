@@ -33,6 +33,7 @@ func TestReadPlanTakesTheFirstReadThatApplies(t *testing.T) {
 	tags := sqlmodel.OutputColumn{Name: "tags", SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray, ElementType: &sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}}}
 	label := sqlmodel.OutputColumn{Name: "label", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text"), Declaration: &sqlmodel.TypeDeclaration{Text: "example.com/kinds.Label"}}
 	plain := sqlmodel.OutputColumn{Name: "id", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryText, "text")}
+	payload := sqlmodel.OutputColumn{Name: "payload", SQLType: sqlmodel.NewSQLType(sqlmodel.TypeCategoryBinary, "blob"), Declaration: &sqlmodel.TypeDeclaration{Text: "database/sql.Null[[]byte]"}}
 	testCases := []struct {
 		name    string
 		reader  Capabilities
@@ -45,6 +46,7 @@ func TestReadPlanTakesTheFirstReadThatApplies(t *testing.T) {
 		{name: "a column the driver converts, unwrapped", reader: convertingReader(), column: tags, kind: ReadConverting, retains: true},
 		{name: "an override read through the adapter", reader: overrideReader(ColumnReadAsIs, true), column: label, kind: ReadOverride, retains: true},
 		{name: "an override scanning itself", reader: overrideReader(ColumnReadAsIs, false), column: label, kind: ReadAsIs, retains: true},
+		{name: "an override whose value every scan copies", reader: overrideReader(ColumnReadAsIs, false), column: payload, kind: ReadAsIs, retains: false},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

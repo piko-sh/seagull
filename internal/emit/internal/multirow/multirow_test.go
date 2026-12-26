@@ -31,6 +31,7 @@ import (
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/dialect/clickhouse"
 	"seagull.sh/seagull/internal/dialect/postgres"
+	"seagull.sh/seagull/internal/dialect/sqlite"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/emit/internal/multirow"
@@ -195,4 +196,41 @@ func TestMethodLabelsAFailedStatementWithTheRowItStartsAtWhenTheStyleAsks(t *tes
 			require.Contains(t, printed(t, method), testCase.want)
 		})
 	}
+}
+
+func countedBatch(t *testing.T, complete, static bool) string {
+	t.Helper()
+
+	info := dialect.Wrap(sqlite.New()).Info()
+	query := batchQuery(t, &info, "")
+	query.Analysed.Complete = complete
+	method, err := multirow.Method(query, &multirow.Spec{
+		Bind:       func(access ast.Expr, _ *sqlmodel.QueryParameter, _ ast.Expr) ast.Expr { return access },
+		Vocabulary: gogen.NewVocabulary(&emit.Request{Style: emit.Style{HelperPrefix: "sgl", ErrorPrefix: "sgl"}}),
+		Connection: gogen.Connection{Writer: "writer", Exec: "ExecContext", ExecResult: &gomodel.GoType{Name: "Result"}},
+		Limit:      10, Counted: true, Static: static,
+	})
+	require.NoError(t, err)
+	return printed(t, method)
+}
+
+func TestMethodRunsTheStaticStatementForASingleRow(t *testing.T) {
+	t.Parallel()
+
+	source := countedBatch(t, false, true)
+
+	require.Contains(t, source, "if len(chunk) == 1 {\n\t\t\tquery = insertBirdsSQL\n\t\t} else if offset == 0 || len(chunk) < 5 {")
+	require.Contains(t, source, `values.WriteString("(?, lower(?))")`)
+	require.NotContains(t, source, "strconv")
+}
+
+func TestMethodCountsTheRowsOfACompleteBatch(t *testing.T) {
+	t.Parallel()
+
+	source := countedBatch(t, true, false)
+
+	require.Contains(t, source, "result, err := queries.writer.ExecContext(ctx, query, args...)")
+	require.Contains(t, source, "affected, err := result.RowsAffected()")
+	require.Contains(t, source, "rows += affected")
+	require.Contains(t, source, "return sglCompleteBatch(rows, len(params))")
 }

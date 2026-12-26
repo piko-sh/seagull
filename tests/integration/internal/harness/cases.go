@@ -165,6 +165,10 @@ type Spec struct {
 	// ReuseModels generates with a preset that reads the rows of a query whose rows are a
 	// table's model into the model, as the go.reuse_models setting does.
 	ReuseModels bool `json:"reuseModels,omitempty"`
+
+	// AlignFields generates with a preset that orders struct fields by their alignment, as
+	// the go.align_fields setting does.
+	AlignFields bool `json:"alignFields,omitempty"`
 }
 
 // Run runs every case of a suite as a subtest named after its directory, in name order.
@@ -365,13 +369,14 @@ func generate(ctx context.Context, t *testing.T, suite *Suite, caseDirectory str
 		seagull.WithCustomFunctions(spec.CustomFunctions...),
 		seagull.WithTypeOverrides(spec.TypeOverrides...),
 	)
-	if spec.TypeSlots != nil || spec.KeepStars || spec.ReuseModels {
+	if spec.TypeSlots != nil || spec.KeepStars || spec.ReuseModels || spec.AlignFields {
 		chosen := seagull.DefaultPreset()
 		if spec.TypeSlots != nil {
 			chosen.Types = *spec.TypeSlots
 		}
 		chosen.KeepStars = spec.KeepStars
 		chosen.ReuseModels = spec.ReuseModels
+		chosen.AlignFields = spec.AlignFields
 		options = append(options, seagull.WithPreset(chosen))
 	}
 	generator, err := seagull.New(suite.Dialect(), options...)

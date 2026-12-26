@@ -64,6 +64,7 @@ databases:
       empty_slices: true
       doc_comments: true
       reuse_models: true
+      align_fields: true
       types:
         decimal: string
         overrides:
@@ -192,6 +193,7 @@ The `go` map of a database entry controls the Go package `sgl generate` writes:
 | `doc_comments` | boolean | `true` | Write doc comments from the SQL. A query's description, the prose comment lines of its header, on its method (and on the interface's method), and a table's or a column's comment on its model or field, as `COMMENT ON TABLE` and `COMMENT ON COLUMN` give them (PostgreSQL, CockroachDB, TimescaleDB and DuckDB) or a `COMMENT` clause does (MySQL, MariaDB and ClickHouse). Default `false`. |
 | `wrap_errors` | boolean | `true` | Wrap every error a generated method returns with a label naming the method, as `fmt.Errorf("%s: %w", label, err)` does, so a timeout or syntax error says which query met it while `errors.Is` and `errors.As` still find the error beneath (see [labelled errors](generated-go.md#labelled-errors-wraperrors)). Default `false`. |
 | `reuse_models` | boolean | `true` | Read the rows of every query whose rows are a table's model into the model rather than a Row struct of the query's own. Such a query reads only that table's columns, whose Row struct would have the model's fields, by name, of the same Go types and with the same struct tags, in any order, such as `SELECT * FROM users`. A query's own `model:` or `row:` keyword takes precedence (see [directives](directives.md#rows-read-into-a-model-or-a-shared-row-type)). Default `false`. |
+| `align_fields` | boolean | `true` | Order the fields of the generated Params, Row, embed and model structs to usually take less memory and to give the garbage collector less to scan, rather than as the SQL orders its columns (see [field order](generated-go.md#field-order-alignfields)). Default `false`. |
 | `types.decimal` | Go type | `string` | Go type for `NUMERIC` and `DECIMAL` columns. Default `github.com/cockroachdb/apd/v3.Decimal`, and `github.com/shopspring/decimal.Decimal` on ClickHouse. `string` needs no dependency. |
 | `types.money` | Go type | `example.com/app/billing.Money` | Go type for money, such as PostgreSQL's `money`. Default `string`, the text the engine writes with its currency symbol, whatever `types.decimal` says. |
 | `types.bigint` | Go type | `encoding/json.Number` | Go type for integers wider than 64 bits, such as `Int128` or `HUGEINT`. Default `string`, and `*big.Int` on ClickHouse and DuckDB, whose drivers return one. |

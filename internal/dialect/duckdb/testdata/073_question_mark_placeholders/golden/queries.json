@@ -130,7 +130,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "colony",
-        "Nullable": true,
         "Number": 1,
         "Origin": {
           "Column": "colony",

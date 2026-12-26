@@ -24,8 +24,13 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 )
 
-// offsetKeyword begins the portion of pagination that skips rows.
-const offsetKeyword = "OFFSET"
+const (
+	// offsetKeyword begins the portion of pagination that skips rows.
+	offsetKeyword = "OFFSET"
+
+	// plusSign is the operator that adds, and as a prefix, keeps a number as it is.
+	plusSign = "+"
+)
 
 // PaginationEffect records what a parsed LIMIT or OFFSET does to a first input row.
 type PaginationEffect uint8
@@ -58,8 +63,10 @@ type Pagination struct {
 // ReadPagination classifies the effect of a parsed pagination clause on the first row and
 // result count.
 //
-// Unrecognised expressions supply no bound. In a comma-separated LIMIT, the first operand
-// is the offset.
+// Unrecognised expressions supply no bound, but a placeholder under a plus sign or with a
+// literal zero added is still the count, since authors write LIMIT ?1 + 0 to keep SQLite
+// from preparing the statement again for each value. In a comma-separated LIMIT, the
+// first operand is the offset.
 //
 // Takes tokens ([]Token[K]) which holds the complete clause including its keyword.
 // Takes word (K) which identifies keyword tokens.
@@ -70,7 +77,7 @@ type Pagination struct {
 // Returns Pagination which holds the first-row effect and any literal upper bound.
 func ReadPagination[K comparable](tokens []Token[K], word, number, comma K, isParameter func(Token[K]) bool) Pagination {
 	result := Pagination{Effect: firstRowEffect(tokens, word, number, comma), LiteralLimit: nil, Parameter: ast.Span{}}
-	count := limitCount(tokens, word, number, comma, isParameter)
+	count := limitCount(withoutNeutralSigns(tokens, number, isParameter), word, number, comma, isParameter)
 	if count != nil {
 		if isParameter(*count) {
 			result.Parameter = ast.Span{Start: count.Start, End: count.End}
@@ -79,6 +86,46 @@ func ReadPagination[K comparable](tokens []Token[K], word, number, comma K, isPa
 		}
 	}
 	return result
+}
+
+// CountsByParameter reports whether the value after a clause's keyword is a placeholder,
+// alone or with a plus sign or a literal zero that leaves its number as it is.
+//
+// Takes tokens ([]Token[K]) which holds the token before the value and the value.
+// CountsByParameter does not change them.
+// Takes number (K) which identifies numeric tokens.
+// Takes isParameter (func(Token[K]) bool) which recognises bind parameters.
+//
+// Returns bool which is true for such a value.
+func CountsByParameter[K comparable](tokens []Token[K], number K, isParameter func(Token[K]) bool) bool {
+	value := withoutNeutralSigns(tokens, number, isParameter)
+	return len(value) == 2 && isParameter(value[1])
+}
+
+// withoutNeutralSigns drops the plus sign before a placeholder and the `+ 0` after one,
+// neither of which changes the number.
+//
+// Takes tokens ([]Token[K]) which holds the clause tokens in source order.
+// withoutNeutralSigns does not change them.
+// Takes number (K) which identifies numeric tokens.
+// Takes isParameter (func(Token[K]) bool) which recognises bind parameters.
+//
+// Returns []Token[K] which holds the remaining tokens.
+func withoutNeutralSigns[K comparable](tokens []Token[K], number K, isParameter func(Token[K]) bool) []Token[K] {
+	kept := make([]Token[K], 0, len(tokens))
+	for index := 0; index < len(tokens); index++ {
+		signed := tokens[index].Value == plusSign && !tokens[index].Quoted && index+1 < len(tokens)
+		switch {
+		case !signed || index == 0:
+			kept = append(kept, tokens[index])
+		case isParameter(tokens[index-1]) && tokens[index+1].Kind == number && tokens[index+1].Value == "0":
+			index++
+		case isParameter(tokens[index+1]) && tokens[index-1].Kind != number && !isParameter(tokens[index-1]):
+		default:
+			kept = append(kept, tokens[index])
+		}
+	}
+	return kept
 }
 
 // limitCount returns the whole LIMIT or FETCH count token. Expressions, percentages, WITH

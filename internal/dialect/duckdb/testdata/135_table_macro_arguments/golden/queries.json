@@ -1,0 +1,277 @@
+[
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 1,
+    "Name": "Since",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "visits_since"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "moment",
+        "Number": 1,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Since, command: many)\nSELECT id FROM visits_since($1);",
+    "Template": "SELECT ⟨c0:id⟩ FROM visits_since(⟨p0⟩);⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 4,
+    "Name": "By",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "visits_by"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "who",
+        "Number": 1,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: By, command: many)\nSELECT id FROM visits_by($1);",
+    "Template": "SELECT ⟨c0:id⟩ FROM visits_by(⟨p0⟩);⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 7,
+    "Name": "ByWithMost",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "visits_by"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "who",
+        "Number": 1,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      },
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "most",
+        "Number": 2,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByWithMost, command: many)\nSELECT id FROM visits_by($1, most := $2);",
+    "Template": "SELECT ⟨c0:id⟩ FROM visits_by(⟨p0⟩, most := ⟨p1⟩);⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 10,
+    "Name": "ThroughAnotherMacro",
+    "OutputColumns": [
+      {
+        "Name": "visitor",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        },
+        "SourceColumn": "visitor",
+        "SourceQualifier": "recent_visitors"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "moment",
+        "Number": 1,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ThroughAnotherMacro, command: many)\nSELECT visitor FROM recent_visitors($1);",
+    "Template": "SELECT ⟨c0:visitor⟩ FROM recent_visitors(⟨p0⟩);⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 13,
+    "Name": "Echoed",
+    "OutputColumns": [
+      {
+        "Name": "anything",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        },
+        "SourceColumn": "anything",
+        "SourceQualifier": "echoed"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "anything",
+        "Number": 1,
+        "SQLType": {
+          "Category": "unknown"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: Echoed, command: many)\nSELECT anything FROM echoed($1);",
+    "Template": "SELECT ⟨c0:anything⟩ FROM echoed(⟨p0⟩);⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 16,
+    "Name": "TestedForNull",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "visits_maybe_by"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "who",
+        "Nullable": true,
+        "Number": 1,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: TestedForNull, command: many)\nSELECT id FROM visits_maybe_by($1);",
+    "Template": "SELECT ⟨c0:id⟩ FROM visits_maybe_by(⟨p0⟩);⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 19,
+    "Name": "PassedOnByName",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "unknown"
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "visits_named"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "who",
+        "Number": 1,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "varchar"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: PassedOnByName, command: many)\nSELECT id FROM visits_named($1);",
+    "Template": "SELECT ⟨c0:id⟩ FROM visits_named(⟨p0⟩);⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 22,
+    "Name": "ColumnAddedLater",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "visits_deeper_than"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "depth",
+        "Number": 1,
+        "SQLType": {
+          "Category": "float",
+          "EngineName": "float8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ColumnAddedLater, command: many)\nSELECT id FROM visits_deeper_than($1);",
+    "Template": "SELECT ⟨c0:id⟩ FROM visits_deeper_than(⟨p0⟩);⟨arguments p0⟩"
+  }
+]

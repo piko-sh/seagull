@@ -88,6 +88,7 @@ var (
 			Type:      gomodel.GoType{Composite: nil, Package: importSQL, Name: "*Tx"},
 			Parameter: goast.IdentTransaction,
 			Begin:     "BeginTx",
+			Ended:     gomodel.GoType{Composite: nil, Package: importSQL, Name: "ErrTxDone"},
 			Source: emitkit.DBTXParameter{
 				Name:     goast.IdentDB,
 				Type:     gomodel.GoType{Composite: nil, Package: importSQL, Name: "*DB"},
@@ -293,7 +294,8 @@ func (s *sqlDriver) bindsListAsArrayText(sqlType sqlmodel.SQLType) bool {
 // document only Go's own string or bytes hold as database/sql reads it. A slice of
 // strings, like any other Go type there, is decoded from the document. A column whose SQL
 // type is not known, such as a function's result typed any, is read through the adapter
-// too. Numbers, times and UUIDs retain their normal reading path.
+// too. Numbers, times and UUIDs retain their normal reading path, and so does sql.Null
+// over a string or bytes, which reads a text or binary column by itself.
 //
 // Takes goType (gomodel.GoType) which is the column's Go type.
 // Takes sqlType (sqlmodel.SQLType) which is the column's SQL type.
@@ -305,6 +307,9 @@ func (s *sqlDriver) readsOverride(goType gomodel.GoType, sqlType sqlmodel.SQLTyp
 		return true
 	case sqlType.Category == sqlmodel.TypeCategoryUnknown:
 		return !gogen.PredeclaredGoType(goType)
+	case sqlType.Category == sqlmodel.TypeCategoryText || sqlType.Category == sqlmodel.TypeCategoryBinary:
+		held, isNull := gogen.StandardNull(goType)
+		return !gogen.PredeclaredGoType(goType) && (!isNull || !gogen.HoldsTextOrBytes(held))
 	default:
 		return slices.Contains(convertedOverrides, sqlType.Category) && !gogen.PredeclaredGoType(goType)
 	}

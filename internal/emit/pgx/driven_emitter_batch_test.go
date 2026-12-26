@@ -62,6 +62,17 @@ func TestBatchReturnsTheErrorClosingItsResultsReports(t *testing.T) {
 			absents: []string{"defer results.Close()", "values.String()"},
 		},
 		{
+			name:    "a complete batch counts the rows of every statement",
+			queries: "-- sgl.query(InsertEvents, batch, complete: true)\nINSERT INTO events (id, action) VALUES ($1, $2);\n",
+			method:  "InsertEvents",
+			wants: []string{
+				"\tvar rows int64\n\tfor range batch.QueuedQueries {\n\t\ttag, err := results.Exec()\n",
+				"\t\trows += tag.RowsAffected()\n",
+				"\tif err := results.Close(); err != nil {\n\t\treturn err\n\t}\n\treturn sglCompleteBatch(rows, len(params))",
+			},
+			absents: []string{"return results.Close()"},
+		},
+		{
 			name:    "a row expression is evaluated in a separate statement for each item",
 			queries: "-- sgl.query(InsertEvents, batch)\nINSERT INTO events (id, action) VALUES ($1 + 1, $2);\n",
 			method:  "InsertEvents",

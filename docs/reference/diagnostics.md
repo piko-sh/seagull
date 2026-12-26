@@ -93,6 +93,7 @@ code generation. Warnings and hints do neither, and are findings only under
 | [Q077](#q077) | warning | Query files in a subdirectory ignored |
 | [Q078](#q078) | error | Migration changes an external object |
 | [Q079](#q079) | warning | External declaration differs from the live schema |
+| [Q080](#q080) | error | Complete batch requested where it does not apply |
 
 ## Q001
 
@@ -150,6 +151,8 @@ SELECT SUM(amount) AS total FROM payments;
 A function call names a function the dialect does not know and the migrations do not create, or no overload of the function accepts the given number and types of arguments.
 
 Seagull cannot infer the type of the call's result. Check the spelling and the arguments. A function from a database extension can be declared under `custom_functions` in the configuration (or with `WithCustomFunctions` when embedding the library), giving its argument types, return type and null behaviour.
+
+A call that passes an argument by a name the created function does not have, or passes one twice, is reported with this code as an error.
 
 An operator the engine has only through an extension no migration creates, such as PostgreSQL's pg_trgm similarity operator `%` between texts, or one the engine lacks between the operands' types, is reported with this code too. Add `CREATE EXTENSION IF NOT EXISTS pg_trgm` to a migration, or write the query with the operators the engine has.
 
@@ -638,6 +641,8 @@ Give each statement its own query header, and bind parameters only in the statem
 
 The configured emitter cannot generate code for a query as written, or for one of its own options, because its driver has no way to do what is asked. A query's command may need something the driver does not report, such as `execrows` or `execresult` on a driver that returns no affected-row count (clickhouse-go, behind database/sql or natively). An option may ask for something the driver cannot honour, such as `emit_driver_databasesql.WithPrepared(true)` for ClickHouse, whose driver prepares only `INSERT` statements and so cannot prepare the package's queries (`sgl` reports `go.prepared: true` there as a configuration error before it generates). A problem with a query is reported at the query, and one with an option against the package. The message names the emitter's reason. `sgl vet` reports it as `sgl generate` does.
 
+`complete: true` on a batch is refused where the number of rows written proves nothing, as for a MySQL upsert or a statement with RETURNING.
+
 A dialect may also refuse a column whose value no driver it runs on can read, such as a DuckDB STRUCT built by ROW(a, b), whose fields have no names; the error points at the select-list item.
 
 Choose a command the emitter supports, leave out the option the driver cannot honour, name the fields of a value the driver cannot read, or choose an emitter whose driver supports what the query needs.
@@ -838,3 +843,11 @@ If your project owns the object, remove its external declaration. If another sys
 An external declaration differs from the schema read through `schema_from`. Seagull compares column names or enum values in order. It keeps the live definition and still marks the object external.
 
 Update the external declaration to match the live schema.
+
+## Q080
+
+**Complete batch requested where it does not apply** (error)
+
+`complete: true` is set on a query whose command is not `batch`. It makes a batch return an error when the database wrote a different number of rows from the number it was given, so it has no meaning on any other command.
+
+Remove `complete`, or make the query a `batch` query. An `execrows` query returns the number of rows.

@@ -217,7 +217,7 @@ func TestSliceHelpersWriteASuffixOnlyForAFormThatHasOne(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			file, err := SliceHelpers("generated", acme, testCase.form, false)
+			file, err := SliceHelpers("generated", acme, testCase.form, false, false)
 			require.NoError(t, err)
 
 			source := string(file.Content)
@@ -229,7 +229,7 @@ func TestSliceHelpersWriteASuffixOnlyForAFormThatHasOne(t *testing.T) {
 				require.NotContains(t, source, unwant)
 			}
 
-			withNull, err := SliceHelpers("generated", acme, testCase.form, true)
+			withNull, err := SliceHelpers("generated", acme, testCase.form, false, true)
 			require.NoError(t, err)
 			require.Contains(t, string(withNull.Content), "acmeListNull(")
 		})
@@ -253,14 +253,14 @@ func TestSharedHelpersCompileTogetherInEveryForm(t *testing.T) {
 
 			files := renderAll(t,
 				func() (gomodel.GeneratedFile, error) { return BindLimits("generated", acme, 7) },
-				func() (gomodel.GeneratedFile, error) { return BulkArguments("generated", acme, "unsafe") },
+				func() (gomodel.GeneratedFile, error) { return BulkArguments("generated", acme) },
 				func() (gomodel.GeneratedFile, error) { return ArrayLiterals("generated", acme) },
 				func() (gomodel.GeneratedFile, error) {
 					form := dialect.PlaceholderSigil{Prefix: string(testCase.marker), Kind: dialect.PlaceholderAnonymous}
 					if testCase.numbered {
 						form.Kind = dialect.PlaceholderNumbered
 					}
-					return SliceHelpers("generated", acme, form, true)
+					return SliceHelpers("generated", acme, form, form.Prefix == "?", true)
 				},
 				func() (gomodel.GeneratedFile, error) {
 					form := dialect.PlaceholderSigil{Prefix: string(testCase.marker), Kind: dialect.PlaceholderAnonymous}
@@ -370,4 +370,16 @@ func fileNames(files []gomodel.GeneratedFile) []string {
 		names[index] = file.Name
 	}
 	return names
+}
+
+func TestSliceHelpersCountPlaceholdersOnlyWhenTheDialectDoes(t *testing.T) {
+	t.Parallel()
+
+	form := dialect.PlaceholderSigil{Prefix: "?", Kind: dialect.PlaceholderNumbered}
+	for _, counted := range []bool{false, true} {
+		file, err := SliceHelpers("generated", acme, form, counted, false)
+		require.NoError(t, err)
+		require.Equal(t, counted, strings.Contains(string(file.Content), "acmeExpandCounted(&statement, lists)"))
+		require.Equal(t, !counted, strings.Contains(string(file.Content), "for _, list := range lists {\n\t\tacmeExpandAt(&statement"))
+	}
 }

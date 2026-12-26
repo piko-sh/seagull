@@ -202,8 +202,7 @@ func (p *parser) captureExpression(
 	depth := 0
 	for !p.AtEnd() {
 		current := p.Current()
-		if depth == 0 && (stopAtComma && current.Kind == tokenComma ||
-			current.Kind == tokenIdentifier && identifierMatchesAny(current, stopKeywords)) {
+		if depth == 0 && (stopAtComma || current.Kind != tokenComma) && p.atTopLevelStop(stopKeywords) {
 			return builder.String()
 		}
 		if current.Kind == tokenClickHouseParam {

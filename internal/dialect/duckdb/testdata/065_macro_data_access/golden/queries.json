@@ -105,7 +105,8 @@
         "Name": "name",
         "Number": 1,
         "SQLType": {
-          "Category": "unknown"
+          "Category": "text",
+          "EngineName": "varchar"
         }
       }
     ],
@@ -159,7 +160,8 @@
         "Name": "name",
         "Number": 1,
         "SQLType": {
-          "Category": "unknown"
+          "Category": "text",
+          "EngineName": "varchar"
         }
       }
     ],

@@ -72,7 +72,7 @@ func (*Dialect) Info() dialect_kit.Info {
 	info.Family = Name
 	info.Comments = dialect_ast.CommentStyle{LinePrefix: lineCommentPrefix}
 	info.Lexical = newLexicalRules()
-	info.Placeholders = dialect.Placeholders{NamePrefix: "", Execution: placeholder, Positional: dialect.PlaceholderSigil{}, Sigils: []dialect.PlaceholderSigil{placeholder}}
+	info.Placeholders = dialect.Placeholders{NamePrefix: "", CountsBare: false, Execution: placeholder, Positional: dialect.PlaceholderSigil{}, Sigils: []dialect.PlaceholderSigil{placeholder}}
 	info.IdentifierQuote = dialect_kit.IdentifierQuote{Open: "`", Close: "`"}
 	info.Lists.EmptyMembership = "IN UNNEST([])"
 	info.Lists.EmptyExclusion = "NOT IN UNNEST([])"

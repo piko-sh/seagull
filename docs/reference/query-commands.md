@@ -61,7 +61,7 @@ database depends on the emitter:
 | Emitter | Execution |
 |---|---|
 | pgx | Queues all statements in one `pgx.Batch`. A plain `INSERT` with one row of distinct placeholders groups rows up to the bind limit. A statement-level trigger fires once per chunk. Other statements, including upserts, run once per item. Returns the first failing statement's error, or else the error closing the batch reports, such as a deferred constraint failing at commit. |
-| database/sql | Sends chunked multi-row `INSERT`s, or one statement per item when a clause follows `VALUES`. On DuckDB, a plain `INSERT` whose values the appender stores as the `INSERT` would appends its rows through duckdb-go's appender instead, and on ClickHouse one whose values clickhouse-go appends as they are goes through its batch insert, when the writer is a `*sql.DB`. |
+| database/sql | Sends chunked multi-row `INSERT`s, or one statement per item for some clauses after `VALUES`, as described below. On DuckDB, a plain `INSERT` whose values the appender stores as the `INSERT` would appends its rows through duckdb-go's appender instead, and on ClickHouse one whose values clickhouse-go appends as they are goes through its batch insert, when the writer is a `*sql.DB`. |
 | Native ClickHouse | Appends rows through `PrepareBatch` when the row contains only placeholders, and otherwise sends chunked multi-row `INSERT`s. |
 
 For database/sql and native ClickHouse, the statement must be an `INSERT` into a named
@@ -69,8 +69,23 @@ table, with exactly one `VALUES` row containing every parameter. Other shapes ar
 [Q060](diagnostics.md#q060). A trailing clause can reference inserted values through
 the engine's own form, such as `EXCLUDED.name` or `VALUES(name)`.
 
-The database/sql emitter sends an upsert once per item, because a PostgreSQL statement
-cannot change the same row twice. Multi-row statements are chunked under the engine's
+On PostgreSQL, CockroachDB, TimescaleDB and DuckDB, the database/sql emitter sends an
+upsert once per item, because a PostgreSQL statement cannot change the same row twice.
+SQLite, MySQL and MariaDB apply the rows of one statement in turn, so an upsert shares a
+statement there unless it holds a subquery or a function reporting on the statement before
+it, and a single row runs the query's own SQL.
+
+With `complete: true` the method returns an error matching `ErrSglIncompleteBatch` when the
+database wrote a different number of rows from the number it was given. Generation refuses it
+with [Q059](diagnostics.md#q059) where that number proves nothing:
+
+- on ClickHouse, which does not report the number of rows;
+- for an upsert or a `REPLACE` on MySQL and MariaDB, which count an updated row twice;
+- for a statement with `RETURNING`;
+- for an `UPDATE`, a `DELETE` or an `INSERT ... SELECT`, where one input can write any number
+  of rows.
+
+Multi-row statements are chunked under the engine's
 bind-variable limit, and on ClickHouse they use typed placeholders and at most 1024 bound
 values per statement. A `VALUES` row that on its own binds more variables than one
 statement allows could not be sent at all, so it is refused when the code is generated

@@ -163,6 +163,14 @@ var (
 					Required:      false,
 				},
 				{
+					// For command:batch, return an error when the database wrote a different number of
+					// rows from the number it was given.
+					Name:          "complete",
+					Kind:          KeywordArgumentBool,
+					AllowedValues: boolEnumValues,
+					Required:      false,
+				},
+				{
 					// Declare the grouping column for one-to-many embed joins.
 					Name:          "group_by",
 					Kind:          KeywordArgumentQualifiedIdentifier,

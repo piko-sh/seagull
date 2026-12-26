@@ -1,0 +1,9 @@
+{
+  "files": [
+    "1 kept 01",
+    "2 kept 0203"
+  ],
+  "nil transaction panics": true,
+  "only the failure": true,
+  "panicked": true
+}

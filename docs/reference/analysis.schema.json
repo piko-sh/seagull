@@ -68,6 +68,22 @@
       ],
       "type": "object"
     },
+    "ArgumentReading": {
+      "additionalProperties": false,
+      "properties": {
+        "nullable": {
+          "type": "boolean"
+        },
+        "type": {
+          "$ref": "#/$defs/SQLType"
+        }
+      },
+      "required": [
+        "nullable",
+        "type"
+      ],
+      "type": "object"
+    },
     "Catalogue": {
       "additionalProperties": false,
       "properties": {
@@ -417,6 +433,12 @@
     "Function": {
       "additionalProperties": false,
       "properties": {
+        "argument_readings": {
+          "items": {
+            "$ref": "#/$defs/ArgumentReading"
+          },
+          "type": "array"
+        },
         "arguments": {
           "items": {
             "$ref": "#/$defs/FunctionArgument"
@@ -687,6 +709,9 @@
         },
         "command": {
           "type": "string"
+        },
+        "complete": {
+          "type": "boolean"
         },
         "description": {
           "type": "string"

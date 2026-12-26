@@ -75,6 +75,23 @@ func sortableQuery() *sqlmodel.AnalysedQuery {
 	}
 }
 
+func TestDynamicParamsPutTheirWidestFieldsFirstWhenAligned(t *testing.T) {
+	t.Parallel()
+
+	query := queryFor(t, runtimeEmission(), &sqlmodel.AnalysedQuery{
+		Name: "SearchPosts", Filename: "posts.sql", Command: sqlmodel.QueryCommandMany, IsDynamic: true, ReadOnly: true,
+		Parameters: []sqlmodel.QueryParameter{
+			{Name: "page_size", Number: 1, SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger}, Context: sqlmodel.ParameterContextLimit},
+			textParam("author", 2),
+		},
+		OutputColumns: []sqlmodel.OutputColumn{textColumn("title", false)},
+		Template:      template(text("SELECT title FROM posts LIMIT "), parameter(0), text(" -- "), parameter(1)),
+	})
+
+	require.Equal(t, "type SearchPostsParams struct {\n\tPageSize\tint\n\tAuthor\t\tstring\n}\n", renderDecls(t, BuildDynamicDeclarations(query, false)))
+	require.Equal(t, "type SearchPostsParams struct {\n\tAuthor\t\tstring\n\tPageSize\tint\n}\n", renderDecls(t, BuildDynamicDeclarations(query, true)))
+}
+
 func TestSortablePreludeWritesTheOrderByAtItsPlace(t *testing.T) {
 	t.Parallel()
 
@@ -128,5 +145,5 @@ const (
 	SearchPostsOrderByCreatedAt	SearchPostsOrderBy	= "created_at"
 	SearchPostsOrderByTitle		SearchPostsOrderBy	= "title"
 )
-`, renderDecls(t, BuildDynamicDeclarations(query)))
+`, renderDecls(t, BuildDynamicDeclarations(query, false)))
 }

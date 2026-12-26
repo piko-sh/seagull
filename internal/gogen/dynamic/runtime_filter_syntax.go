@@ -51,6 +51,7 @@ const (
 	// backslash, since some dialects read a backslash inside a literal as an escape that
 	// would let the literal run on past its closing quote.
 	quotedLiteralPattern = `'[^'\\]*'`
+
 	// jsonPathStepPattern matches the operand of a JSON path operator, either a quoted key
 	// or an index.
 	jsonPathStepPattern = `(?:` + quotedLiteralPattern + `|[0-9]+)`

@@ -328,8 +328,12 @@ func (e *PackagePlan) planReads(analysed *sqlmodel.AnalysedQuery, marks *emitkit
 //
 // Returns bool which reports whether each row needs separate scan storage.
 func (e *PackagePlan) retainsScan(c readColumn) bool {
-	if c.resolver == nil || gomodel.OutputOverride(c.resolver, c.column) != nil || e.readsOverride(c.column) {
+	if c.resolver == nil || e.readsOverride(c.column) {
 		return true
+	}
+	if override := gomodel.OutputOverride(c.resolver, c.column); override != nil {
+		return c.wrapped || e.convertsColumn(c.column, c.wrapped) ||
+			!copiedByScan(ChosenGoType(c.resolver, override, c.column.SQLType, c.column.Nullable))
 	}
 	if c.wrapped && c.wrap == emitkit.ColumnWrapJSON && e.Request.Style.JSONScanInto != (gomodel.GoType{}) {
 		return true
@@ -343,6 +347,19 @@ func (e *PackagePlan) retainsScan(c readColumn) bool {
 	}
 	return c.wrapped || e.convertsColumn(c.column, c.wrapped) ||
 		!simpleScanValue(ChosenGoType(c.resolver, nil, c.column.SQLType, c.column.Nullable))
+}
+
+// copiedByScan reports whether a type an override chose keeps nothing of the row it was
+// scanned from. Bytes are among them, because every driver copies them into new storage.
+//
+// Takes value (gomodel.GoType) which describes the scan destination.
+//
+// Returns bool which is false for a type whose own Scan method may keep its destination.
+func copiedByScan(value gomodel.GoType) bool {
+	if held, isNull := StandardNull(value); isNull {
+		value = held
+	}
+	return HoldsBytes(value) || simpleScanValue(value)
 }
 
 // simpleScanValue recognises Go value destinations even for a host-supplied mapper.

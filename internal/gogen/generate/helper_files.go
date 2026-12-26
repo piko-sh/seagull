@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"slices"
 
+	"seagull.sh/seagull/internal/bindorder"
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
@@ -123,7 +124,8 @@ func sharedHelperFiles(ctx context.Context, emission *gogen.PackagePlan) ([]gomo
 	files = append(files, bindLimits)
 
 	if expandsLists {
-		sliceHelpers, sliceErr := helpers.SliceHelpers(packageName, vocabulary, emission.BindForm(), hasListNulls)
+		sliceHelpers, sliceErr := helpers.SliceHelpers(packageName, vocabulary, emission.BindForm(),
+			bindorder.CountsPlaceholders(emission.Dialect(), emission.BindForm()), hasListNulls)
 		if sliceErr != nil {
 			return nil, sliceErr
 		}

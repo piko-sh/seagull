@@ -114,5 +114,6 @@ func placeholders() dialect.Placeholders {
 		Execution:  bracedPlaceholder,
 		Positional: driverPositionalPlaceholder,
 		NamePrefix: boundNamePrefix,
+		CountsBare: false,
 	}
 }

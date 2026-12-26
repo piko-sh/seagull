@@ -181,6 +181,10 @@ func (p *parser) resolveContextFromPrecedingOperator(parameterPosition int) (sql
 		}
 	}
 
+	if dialectkit.SignFollowsKeyword(&p.Cursor, parameterPosition-1, tokenIdentifier,
+		keywordOFFSET, keywordRETURNING, "ILIKE", keywordQUALIFY, "ANY", "SOME") {
+		return sqlmodel.ParameterContextUnknown, nil
+	}
 	if previousToken.Kind == tokenStar || (previousToken.Kind == tokenOperator && isArithmeticOperator(previousToken.Value)) {
 		columnReference := p.extractColumnReference(beforeOperator)
 		if columnReference != nil {

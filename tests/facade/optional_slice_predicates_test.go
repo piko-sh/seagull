@@ -50,19 +50,16 @@ const (
 	status TEXT NOT NULL,
 	queue TEXT NOT NULL
 );`
-
 	optionalSliceMySQLSchema = `CREATE TABLE jobs (
 	id BIGINT PRIMARY KEY,
 	status VARCHAR(64) NOT NULL,
 	queue VARCHAR(64) NOT NULL
 );`
-
 	optionalSliceClickHouseSchema = `CREATE TABLE jobs (
 	id Int64,
 	status String,
 	queue String
 ) ENGINE = MergeTree ORDER BY id;`
-
 	optionalSliceNamedQueries = `-- sgl.query(name: ListJobsByOptionalStatuses, command: many)
 -- :statuses as sgl.param(kind: slice)
 SELECT id, status FROM jobs
@@ -93,7 +90,6 @@ SELECT id, status FROM jobs
 WHERE queue = :queue AND (:statuses IS NULL OR status NOT IN (:statuses))
 ORDER BY id;
 `
-
 	optionalSliceClickHouseQueries = `-- sgl.query(name: ListJobsByOptionalStatuses, command: many)
 -- {statuses:String} as sgl.param(statuses, kind: slice)
 SELECT id, status FROM jobs

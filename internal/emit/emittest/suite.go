@@ -76,6 +76,11 @@ type Suite struct {
 	// real engine. A known failure may name it. The suite serialises access to each dialect.
 	Dialects []dialect.Dialect
 
+	// UpsertsInOrder names the dialects whose engine applies the rows of one upsert in turn,
+	// so a key a batch repeats is updated as separate statements would update it. The
+	// emitter may then send the rows of a batch upsert together.
+	UpsertsInOrder []string
+
 	// Corpora lists golden-style case directories written in one dialect's SQL, whose output
 	// the corpus checks examine.
 	Corpora []Corpus
@@ -190,6 +195,11 @@ func validateSuite(suite *Suite, checks []check) []string {
 			problems = append(problems, fmt.Sprintf("two dialects are named %q", name))
 		}
 		names[name] = true
+	}
+	for _, name := range suite.UpsertsInOrder {
+		if !names[name] {
+			problems = append(problems, fmt.Sprintf("Suite.UpsertsInOrder names dialect %q, which the suite does not drive", name))
+		}
 	}
 	for _, corpus := range suite.Corpora {
 		if !names[corpus.Dialect] || corpus.Cases == nil {

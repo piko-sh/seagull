@@ -488,7 +488,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "nickname",
-        "Nullable": true,
         "Number": 2,
         "Origin": {
           "Column": "nickname",

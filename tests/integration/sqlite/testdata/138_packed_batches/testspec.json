@@ -1,0 +1,4 @@
+{
+  "description": "Batches and slices written with SQLite's bare placeholders, with either driver: an upsert batch sends its rows in one statement and applies them in turn, so a repeated key keeps the last row; a single row runs the query's own SQL; a row repeating a parameter keeps its numbers; a batch with complete: true returns ErrSglIncompleteBatch when ON CONFLICT DO NOTHING skips a row; two slices of a query, one of them repeated, bind the values they were given.",
+  "expectedDiagnostics": []
+}

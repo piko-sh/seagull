@@ -38,6 +38,9 @@ import (
 )
 
 const (
+	// identTag is the local holding the command tag of a queued statement.
+	identTag = "tag"
+
 	// identItem is the local holding one row's parameters.
 	identItem = "item"
 
@@ -57,10 +60,11 @@ var (
 // results. Enum containers are converted to ordinary strings before binding.
 //
 // Takes query (*gogen.Query) which is the query being generated.
+// Takes vocabulary (gogen.Vocabulary) which names the generated helpers.
 //
 // Returns *ast.FuncDecl which is the batch method declaration.
 // Returns error when the statement expands a slice parameter.
-func buildBatchMethod(query *gogen.Query) (*ast.FuncDecl, error) {
+func buildBatchMethod(query *gogen.Query, vocabulary gogen.Vocabulary) (*ast.FuncDecl, error) {
 	bulk := planBulkScalars(query, gogen.BindValue)
 	queueArguments := []ast.Expr{goastutil.CachedIdent(query.Naming.SQLConstant)}
 	for _, argument := range query.Rendered.Arguments {
@@ -87,7 +91,7 @@ func buildBatchMethod(query *gogen.Query) (*ast.FuncDecl, error) {
 		}
 	}
 	capacity := goastutil.CallExpr(goastutil.CachedIdent("len"), parametersArgument)
-	return sendBatchMethod(query, bulk.storage(), []ast.Stmt{queueRows}, capacity), nil
+	return sendBatchMethod(query, vocabulary, bulk.storage(), []ast.Stmt{queueRows}, capacity), nil
 }
 
 // canQueueChunks selects plain INSERTs whose complete VALUES row consists of parameters.
@@ -117,18 +121,20 @@ func canQueueChunks(query *gogen.Query, info *dialect.Facts) bool {
 // transaction still includes every input row, including the final chunk.
 //
 // Takes query (*gogen.Query) which supplies the query being generated.
+// Takes vocabulary (gogen.Vocabulary) which names the generated helpers.
 // Takes info (*dialect.Facts) which supplies the dialect's SQL and binding limits.
 //
 // Returns *ast.FuncDecl which declares the chunked batch method.
 // Returns error when the query cannot be rendered as a multi-row statement.
-func buildChunkedBatch(query *gogen.Query, info *dialect.Facts) (*ast.FuncDecl, error) {
+func buildChunkedBatch(query *gogen.Query, vocabulary gogen.Vocabulary, info *dialect.Facts) (*ast.FuncDecl, error) {
 	bulk := planBulkScalars(query, gogen.BindValue)
 	spec := multirow.Spec{
 		Columns: nil,
 		Bind: func(access ast.Expr, parameter *sqlmodel.QueryParameter, _ ast.Expr) ast.Expr {
 			return bulk.bind(parameter, access)
 		},
-		Limit: info.MaxParameters, Connection: pgxConnection, Lead: nil, PerRow: false, Vocabulary: gogen.Vocabulary{},
+		Limit: info.MaxParameters, Connection: pgxConnection, Lead: nil, PerRow: false, Counted: false, Static: false,
+		Vocabulary: vocabulary,
 	}
 	loop, width, err := multirow.Chunks(query, &spec, bulk.prepare, func(text, args ast.Expr) ast.Stmt {
 		return goastutil.ExprStmt(&ast.CallExpr{Fun: goastutil.SelectorExpr(goast.IdentBatch, "Queue"), Args: []ast.Expr{text, args}, Ellipsis: 1})
@@ -138,18 +144,19 @@ func buildChunkedBatch(query *gogen.Query, info *dialect.Facts) (*ast.FuncDecl, 
 	}
 	rows := goastutil.CallExpr(goastutil.CachedIdent("len"), goastutil.CachedIdent(query.Naming.ParamsArgument))
 	capacity := &ast.BinaryExpr{X: &ast.BinaryExpr{X: rows, Op: token.ADD, Y: goastutil.IntLit(width - 1)}, Op: token.QUO, Y: goastutil.IntLit(width)}
-	return sendBatchMethod(query, bulk.storage(), loop, capacity), nil
+	return sendBatchMethod(query, vocabulary, bulk.storage(), loop, capacity), nil
 }
 
 // sendBatchMethod consumes each queued result and preserves deferred errors from Close.
 //
 // Takes query (*gogen.Query) which supplies the query being generated.
+// Takes vocabulary (gogen.Vocabulary) which names the generated helpers.
 // Takes storage ([]ast.Stmt) which declares storage for the bound row values.
 // Takes queueRows ([]ast.Stmt) which queues statements for the batch.
 // Takes capacity (ast.Expr) which computes the initial queue capacity.
 //
 // Returns *ast.FuncDecl which declares the method that sends the queued batch.
-func sendBatchMethod(query *gogen.Query, storage []ast.Stmt, queueRows []ast.Stmt, capacity ast.Expr) *ast.FuncDecl {
+func sendBatchMethod(query *gogen.Query, vocabulary gogen.Vocabulary, storage []ast.Stmt, queueRows []ast.Stmt, capacity ast.Expr) *ast.FuncDecl {
 	body := storage
 	body = append(body,
 		goastutil.DefineStmt(goast.IdentBatch, goastutil.AddressExpr(goastutil.CompositeLit(pgxSelector(query, "Batch"),
@@ -162,18 +169,43 @@ func sendBatchMethod(query *gogen.Query, storage []ast.Stmt, queueRows []ast.Stm
 		goastutil.DefineStmt(goast.IdentResults, goastutil.CallExpr(
 			goastutil.SelectorExprFrom(goastutil.SelectorExprFrom(goastutil.CachedIdent(goast.IdentQueriesReceiver), pgxConnection.Writer), "SendBatch"),
 			goastutil.CachedIdent(goast.IdentCtx), goastutil.CachedIdent(goast.IdentBatch))),
-		&ast.RangeStmt{
-			X: goastutil.SelectorExpr(goast.IdentBatch, "QueuedQueries"),
-			Body: goastutil.BlockStmt(goastutil.IfStmt(
-				goastutil.DefineStmtMulti([]string{goast.IdentBlank, goast.IdentErr},
-					goastutil.CallExpr(goastutil.SelectorExprFrom(goastutil.CachedIdent(goast.IdentResults), "Exec"))),
-				&ast.BinaryExpr{X: goastutil.CachedIdent(goast.IdentErr), Op: token.NEQ, Y: goastutil.CachedIdent(goast.IdentNil)},
-				goastutil.BlockStmt(closeAfterFailure(query)...),
-			)),
-		},
-		goastutil.ReturnStmt(closeResults()),
 	)
+	body = append(body, consumeResults(query, vocabulary)...)
 	return batchDeclaration(query, goastutil.FieldList(goastutil.Field("", goastutil.CachedIdent(identError))), body)
+}
+
+// consumeResults builds the statements that read every queued result and close the batch.
+// A query that asks for a complete batch counts the rows written and compares them with
+// the rows given after the close.
+//
+// Takes query (*gogen.Query) which supplies the query being generated.
+// Takes vocabulary (gogen.Vocabulary) which names the generated helpers.
+//
+// Returns []ast.Stmt which holds the statements.
+func consumeResults(query *gogen.Query, vocabulary gogen.Vocabulary) []ast.Stmt {
+	next := goastutil.CallExpr(goastutil.SelectorExprFrom(goastutil.CachedIdent(goast.IdentResults), "Exec"))
+	failed := &ast.BinaryExpr{X: goastutil.CachedIdent(goast.IdentErr), Op: token.NEQ, Y: goastutil.CachedIdent(goast.IdentNil)}
+	stop := goastutil.BlockStmt(closeAfterFailure(query)...)
+	queued := goastutil.SelectorExpr(goast.IdentBatch, "QueuedQueries")
+	if !query.Analysed.Complete {
+		return []ast.Stmt{
+			&ast.RangeStmt{X: queued, Body: goastutil.BlockStmt(
+				goastutil.IfStmt(goastutil.DefineStmtMulti([]string{goast.IdentBlank, goast.IdentErr}, next), failed, stop))},
+			goastutil.ReturnStmt(closeResults()),
+		}
+	}
+	return []ast.Stmt{
+		goastutil.VarDecl(goast.IdentRows, goastutil.CachedIdent("int64")),
+		&ast.RangeStmt{X: queued, Body: goastutil.BlockStmt(
+			goastutil.DefineStmtMulti([]string{identTag, goast.IdentErr}, next),
+			goastutil.IfStmt(nil, failed, stop),
+			&ast.AssignStmt{Lhs: []ast.Expr{goastutil.CachedIdent(goast.IdentRows)}, Tok: token.ADD_ASSIGN,
+				Rhs: []ast.Expr{goastutil.CallExpr(goastutil.SelectorExpr(identTag, "RowsAffected"))}},
+		)},
+		goastutil.IfStmt(goastutil.DefineStmt(goast.IdentErr, closeResults()), failed,
+			goastutil.BlockStmt(goastutil.ReturnStmt(goastutil.CachedIdent(goast.IdentErr)))),
+		goastutil.ReturnStmt(vocabulary.CompleteBatch(query.Naming.ParamsArgument)),
+	}
 }
 
 // closeAfterFailure builds the statements that end a batch whose statement failed. They

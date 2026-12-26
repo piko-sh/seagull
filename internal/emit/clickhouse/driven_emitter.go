@@ -193,6 +193,15 @@ func commandProblems(request *emit.Request, query *sqlmodel.AnalysedQuery) []emi
 	var returns string
 	switch query.Command {
 	case sqlmodel.QueryCommandBatch:
+		if query.Complete {
+			return []emit.Problem{{
+				Query: query,
+				Code:  diag.CodeEmitterUnsupported,
+				Message: "command: batch with complete: true compares the number of rows the statements changed, which the " +
+					"native ClickHouse driver does not report; leave complete out",
+				Severity: diag.SeverityError,
+			}}
+		}
 		if appendsColumns(query) {
 			return emitkit.CheckBatch(query, emitkit.BatchRows)
 		}

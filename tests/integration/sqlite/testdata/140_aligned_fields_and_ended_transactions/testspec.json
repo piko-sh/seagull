@@ -1,0 +1,4 @@
+{
+  "description": "Structs with their fields ordered by size bind and scan the right columns; RunInTx rolls back on a panic, joins a rollback that fails because the engine ended the transaction, and returns only the callback's error once the context has ended; WithTx refuses a nil transaction.",
+  "alignFields": true
+}

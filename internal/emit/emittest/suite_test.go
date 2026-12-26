@@ -216,6 +216,12 @@ func TestValidateSuiteRejectsUnusableSuites(t *testing.T) {
 			expected: []string{`a corpus names dialect "martian", which the suite does not drive, or has no cases`},
 		},
 		{
+			name: "an engine that applies upserts in order must be a dialect of the suite",
+			suite: Suite{Name: "ordered", New: newSilentEmitter, Dialects: []dialect.Dialect{dialect.Wrap(postgres.New())},
+				UpsertsInOrder: []string{"martian"}},
+			expected: []string{`Suite.UpsertsInOrder names dialect "martian", which the suite does not drive`},
+		},
+		{
 			name: "a known failure must name a check and a dialect of the suite, with a reason",
 			suite: Suite{Name: "failures", New: newSilentEmitter, Dialects: []dialect.Dialect{dialect.Wrap(postgres.New())},
 				KnownFailures: map[string]string{"Renamed": "N-1", "martian/BatchRows": "M-2", "postgres/BatchRows": " "}},

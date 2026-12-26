@@ -280,6 +280,11 @@ type Style struct {
 	// precedence.
 	ReuseModels bool
 
+	// AlignFields orders the fields of the generated Params, Row, embed and model structs so
+	// that a struct usually takes less memory and the garbage collector scans less of it,
+	// rather than as the SQL orders its columns.
+	AlignFields bool
+
 	// DocComments writes doc comments from the SQL, putting a query's description, the prose
 	// comment lines of its header, on its method, and a table's or column's comment, such as
 	// COMMENT ON TABLE gives it, on its model or field.

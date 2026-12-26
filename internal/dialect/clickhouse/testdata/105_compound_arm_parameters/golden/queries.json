@@ -48,6 +48,13 @@
         "Kind": "none",
         "Name": "second",
         "Number": 2,
+        "Origin": {
+          "Column": "kind",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -96,6 +103,13 @@
         "Kind": "none",
         "Name": "floor",
         "Number": 1,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -145,6 +159,13 @@
         "Kind": "none",
         "Name": "kind",
         "Number": 1,
+        "Origin": {
+          "Column": "kind",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -155,6 +176,13 @@
         "Kind": "none",
         "Name": "ceiling",
         "Number": 2,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",
@@ -259,6 +287,13 @@
         "Kind": "none",
         "Name": "kind",
         "Number": 1,
+        "Origin": {
+          "Column": "kind",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "String"
@@ -320,6 +355,13 @@
         "Kind": "none",
         "Name": "score",
         "Number": 1,
+        "Origin": {
+          "Column": "score",
+          "Table": {
+            "Name": "events",
+            "Schema": "default"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "Int32",

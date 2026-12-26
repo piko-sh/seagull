@@ -49,6 +49,11 @@ func databasesqlPreparedDeclarations() []ast.Decl {
 		databasesqlPreparedSglStaticQuery(),
 		databasesqlPreparedSglPrepareCall(),
 		databasesqlPreparedSglStaticQueries(),
+		databasesqlPreparedSglStatementNames(),
+		databasesqlPreparedSglNameStatements(),
+		databasesqlPreparedSglFailedContext(),
+		databasesqlPreparedSglFailedContextDone(),
+		databasesqlPreparedSglFailedContextErr(),
 		databasesqlPreparedPreparedDBTX(),
 		databasesqlPreparedPrepareLazyOption(),
 		databasesqlPreparedWithWarmTimeout(),
@@ -66,42 +71,50 @@ func databasesqlPreparedDeclarations() []ast.Decl {
 		databasesqlPreparedPreparedDBTXWaitForPrepare(),
 		databasesqlPreparedPreparedDBTXFinishPrepare(),
 		databasesqlPreparedPreparedDBTXWarm(),
+		databasesqlPreparedPreparedDBTXWarmQueued(),
+		databasesqlPreparedPreparedDBTXNextQueued(),
 		databasesqlPreparedPreparedDBTXWarmStatement(),
 		databasesqlPreparedPreparedDBTXCompletePrepare(),
+		databasesqlPreparedSglBoundStatement(),
 		databasesqlPreparedPreparedTx(),
 		databasesqlPreparedPreparedTxExecContext(),
 		databasesqlPreparedPreparedTxQueryContext(),
 		databasesqlPreparedPreparedTxQueryRowContext(),
 		databasesqlPreparedPreparedTxBind(),
 		databasesqlPreparedPreparedTxBindCached(),
+		databasesqlPreparedPreparedTxFind(),
+		databasesqlPreparedPreparedTxRemember(),
+		databasesqlPreparedPreparedTxForget(),
 		databasesqlPreparedPrepare(),
 		databasesqlPreparedPrepareLazy(),
 		databasesqlPreparedSglPreparedQueries(),
 		databasesqlPreparedSglCloseStatements(),
 		databasesqlPreparedSglEndedWith(),
+		databasesqlPreparedSglFailedRow(),
 	}
 }
 
-// databasesqlPreparedConstants builds the sglStatementClosed and sglWarmTimeout
-// declarations.
+// databasesqlPreparedConstants builds the sglStatementClosed, sglStatementForeign and
+// sglWarmTimeout declarations.
 //
 // Returns ast.Decl which declares them.
 func databasesqlPreparedConstants() ast.Decl {
 	return group(
 		"const",
 		value("sglStatementClosed", nil, str("sql: statement is closed")),
+		value("sglStatementForeign", nil, str("sql: Tx.Stmt: statement from different database used")),
 		value("sglWarmTimeout", nil, op(num("30"), "*", sel("time.Second"))),
 	)
 }
 
-// databasesqlPreparedErrors builds the errSglPreparedClosed and errSglWarmTimedOut
+// databasesqlPreparedErrors builds the ErrSglPreparedClosed and errSglWarmTimedOut
 // declarations.
 //
 // Returns ast.Decl which declares them.
 func databasesqlPreparedErrors() ast.Decl {
 	return group(
 		"var",
-		value("errSglPreparedClosed", nil, calls("errors.New", str("the prepared statements are closed"))),
+		value("ErrSglPreparedClosed", nil, calls("errors.New", str("sgl: the prepared statements are closed"))),
 		value("errSglWarmTimedOut", nil, calls("errors.New", str("preparing a statement in the background timed out"))),
 	)
 }
@@ -146,6 +159,71 @@ func databasesqlPreparedSglStaticQueries() ast.Decl {
 	)
 }
 
+// databasesqlPreparedSglStatementNames builds the sglStatementNames declaration.
+//
+// The names never change, so every lazily prepared handle of the package reads the same
+// map.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedSglStatementNames() ast.Decl {
+	return single(
+		"var",
+		value("sglStatementNames", nil, calls("sync.OnceValue", id("sglNameStatements"))),
+	)
+}
+
+// databasesqlPreparedSglNameStatements builds the sglNameStatements declaration, which
+// maps the SQL of each static query to the query's name.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedSglNameStatements() ast.Decl {
+	return function(
+		"sglNameStatements",
+		"func() map[string]string",
+		define("staticQueries", calls("sglPreparedQueries")),
+		define("names", calls("make", typ("map[string]string"), calls("len", id("staticQueries")))),
+		each(
+			id("_"),
+			id("query"),
+			":=",
+			id("staticQueries"),
+			set(index(id("names"), sel("query.sql")), sel("query.name")),
+		),
+		ret(id("names")),
+	)
+}
+
+// databasesqlPreparedSglFailedContext builds the sglFailedContext declaration.
+//
+// database/sql has no way to build a *sql.Row from an error. It does put the error of a
+// context that has ended in the row, before it asks for a connection.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedSglFailedContext() ast.Decl {
+	return single(
+		"type",
+		named(
+			"sglFailedContext",
+			"",
+			structure(field("", typ("context.Context")), field("err", id("error")), field("done", typ("chan struct{}"))),
+		),
+	)
+}
+
+// databasesqlPreparedSglFailedContextDone builds the sglFailedContext.Done declaration.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedSglFailedContextDone() ast.Decl {
+	return method("failed sglFailedContext", "Done", "func() <-chan struct{}", ret(sel("failed.done")))
+}
+
+// databasesqlPreparedSglFailedContextErr builds the sglFailedContext.Err declaration.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedSglFailedContextErr() ast.Decl {
+	return method("failed sglFailedContext", "Err", "func() error", ret(sel("failed.err")))
+}
+
 // databasesqlPreparedPreparedDBTX builds the PreparedDBTX declaration.
 //
 // Returns ast.Decl which declares it.
@@ -160,10 +238,13 @@ func databasesqlPreparedPreparedDBTX() ast.Decl {
 				field("stmts", typ("map[string]*sql.Stmt")),
 				field("lazy", typ("map[string]string")),
 				field("inflight", typ("map[string]*sglPrepareCall")),
+				field("waiting", typ("map[string]struct{}")),
+				field("queued", typ("[]string")),
 				field("warming", typ("sync.WaitGroup")),
 				field("warmTimeout", typ("time.Duration")),
 				field("mu", typ("sync.RWMutex")),
 				field("closed", id("bool")),
+				field("draining", id("bool")),
 			),
 		),
 	)
@@ -210,7 +291,7 @@ func databasesqlPreparedPreparedDBTXExecContext() ast.Decl {
 		define("result, execErr", spread(calls("statement.ExecContext", id("ctx"), id("arguments")))),
 		when(
 			calls("sglEndedWith", id("execErr")),
-			ret(spread(calls("prepared.db.ExecContext", id("ctx"), id("query"), id("arguments")))),
+			ret(id("nil"), id("ErrSglPreparedClosed")),
 		),
 		ret(id("result"), id("execErr")),
 	)
@@ -234,7 +315,7 @@ func databasesqlPreparedPreparedDBTXQueryContext() ast.Decl {
 		define("rows, queryErr", spread(calls("statement.QueryContext", id("ctx"), id("arguments")))),
 		when(
 			calls("sglEndedWith", id("queryErr")),
-			ret(spread(calls("prepared.db.QueryContext", id("ctx"), id("query"), id("arguments")))),
+			ret(id("nil"), id("ErrSglPreparedClosed")),
 		),
 		ret(id("rows"), id("queryErr")),
 	)
@@ -243,8 +324,7 @@ func databasesqlPreparedPreparedDBTXQueryContext() ast.Decl {
 // databasesqlPreparedPreparedDBTXQueryRowContext builds the PreparedDBTX.QueryRowContext
 // declaration.
 //
-// A *sql.Row cannot carry a preparation error. If preparation fails, QueryRowContext runs
-// the query directly so Scan can report any execution error.
+// Scan reports a preparation error, as the other methods return it.
 //
 // Returns ast.Decl which declares it.
 func databasesqlPreparedPreparedDBTXQueryRowContext() ast.Decl {
@@ -254,13 +334,17 @@ func databasesqlPreparedPreparedDBTXQueryRowContext() ast.Decl {
 		"func(ctx context.Context, query string, arguments ...any) *sql.Row",
 		define("statement, err", calls("prepared.statementFor", id("ctx"), id("query"))),
 		when(
-			op(op(id("err"), "!=", id("nil")), "||", op(id("statement"), "==", id("nil"))),
+			op(id("err"), "!=", id("nil")),
+			ret(calls("sglFailedRow", id("ctx"), sel("prepared.db"), id("query"), id("err"))),
+		),
+		when(
+			op(id("statement"), "==", id("nil")),
 			ret(spread(calls("prepared.db.QueryRowContext", id("ctx"), id("query"), id("arguments")))),
 		),
 		define("row", spread(calls("statement.QueryRowContext", id("ctx"), id("arguments")))),
 		when(
 			calls("sglEndedWith", calls("row.Err")),
-			ret(spread(calls("prepared.db.QueryRowContext", id("ctx"), id("query"), id("arguments")))),
+			ret(calls("sglFailedRow", id("ctx"), sel("prepared.db"), id("query"), id("ErrSglPreparedClosed"))),
 		),
 		ret(id("row")),
 	)
@@ -301,8 +385,8 @@ func databasesqlPreparedPreparedDBTXUnderlyingDB() ast.Decl {
 
 // databasesqlPreparedPreparedDBTXClose builds the PreparedDBTX.Close declaration.
 //
-// Close disables caching and cancels and waits for background preparations before closing
-// cached statements. It leaves the underlying database open.
+// Close cancels and waits for background preparations before closing cached statements,
+// and makes every later call of the wrapper fail. It leaves the underlying database open.
 //
 // Returns ast.Decl which declares it.
 func databasesqlPreparedPreparedDBTXClose() ast.Decl {
@@ -319,7 +403,7 @@ func databasesqlPreparedPreparedDBTXClose() ast.Decl {
 			id("call"),
 			":=",
 			sel("prepared.inflight"),
-			when(op(sel("call.cancel"), "!=", id("nil")), do(calls("call.cancel", id("errSglPreparedClosed")))),
+			when(op(sel("call.cancel"), "!=", id("nil")), do(calls("call.cancel", id("ErrSglPreparedClosed")))),
 		),
 		do(calls("prepared.mu.Unlock")),
 		do(calls("prepared.warming.Wait")),
@@ -329,6 +413,9 @@ func databasesqlPreparedPreparedDBTXClose() ast.Decl {
 
 // databasesqlPreparedPreparedDBTXWrapDBTX builds the PreparedDBTX.WrapDBTX declaration.
 //
+// A transaction wrapped before Close finishes without prepared statements, and one
+// wrapped after it is refused.
+//
 // Returns ast.Decl which declares it.
 func databasesqlPreparedPreparedDBTXWrapDBTX() ast.Decl {
 	return method(
@@ -337,6 +424,8 @@ func databasesqlPreparedPreparedDBTXWrapDBTX() ast.Decl {
 		"func(inner any) any",
 		define("transaction, ok", assert(id("inner"), typ("*sql.Tx"))),
 		when(un("!", id("ok")), ret(id("inner"))),
+		do(calls("prepared.mu.RLock")),
+		later(calls("prepared.mu.RUnlock")),
 		ret(
 			un(
 				"&",
@@ -345,7 +434,9 @@ func databasesqlPreparedPreparedDBTXWrapDBTX() ast.Decl {
 					kv(id("source"), id("prepared")),
 					kv(id("transaction"), id("transaction")),
 					kv(id("statements"), id("nil")),
+					kv(id("inline"), composite(typ("[3]sglBoundStatement"))),
 					kv(id("mu"), composite(typ("sync.Mutex"))),
+					kv(id("refused"), sel("prepared.closed")),
 				),
 			),
 		),
@@ -359,16 +450,14 @@ func databasesqlPreparedPreparedDBTXLookup() ast.Decl {
 	return method(
 		"prepared *PreparedDBTX",
 		"lookup",
-		"func(query string) (statement *sql.Stmt, name string, canPrepare bool)",
+		"func(query string) (statement *sql.Stmt, name string, canPrepare bool, err error)",
 		do(calls("prepared.mu.RLock")),
 		later(calls("prepared.mu.RUnlock")),
+		when(sel("prepared.closed"), ret(id("nil"), str(""), id("false"), id("ErrSglPreparedClosed"))),
 		set(id("statement"), index(sel("prepared.stmts"), id("query"))),
-		when(
-			op(op(id("statement"), "!=", id("nil")), "||", sel("prepared.closed")),
-			ret(id("statement"), str(""), id("false")),
-		),
+		when(op(id("statement"), "!=", id("nil")), ret(id("statement"), str(""), id("false"), id("nil"))),
 		assign(exprs(id("name"), id("canPrepare")), "=", index(sel("prepared.lazy"), id("query"))),
-		ret(id("nil"), id("name"), id("canPrepare")),
+		ret(id("nil"), id("name"), id("canPrepare"), id("nil")),
 	)
 }
 
@@ -381,8 +470,8 @@ func databasesqlPreparedPreparedDBTXStatementFor() ast.Decl {
 		"prepared *PreparedDBTX",
 		"statementFor",
 		"func(ctx context.Context, query string) (*sql.Stmt, error)",
-		define("statement, name, canPrepare", calls("prepared.lookup", id("query"))),
-		when(un("!", id("canPrepare")), ret(id("statement"), id("nil"))),
+		define("statement, name, canPrepare, err", calls("prepared.lookup", id("query"))),
+		when(un("!", id("canPrepare")), ret(id("statement"), id("err"))),
 		ret(calls("prepared.prepareLazyStatement", id("ctx"), id("query"), id("name"))),
 	)
 }
@@ -401,7 +490,7 @@ func databasesqlPreparedPreparedDBTXPrepareLazyStatement() ast.Decl {
 			nil,
 			nil,
 			do(calls("prepared.mu.Lock")),
-			when(sel("prepared.closed"), do(calls("prepared.mu.Unlock")), ret(id("nil"), id("nil"))),
+			when(sel("prepared.closed"), do(calls("prepared.mu.Unlock")), ret(id("nil"), id("ErrSglPreparedClosed"))),
 			branch(
 				define("existing", index(sel("prepared.stmts"), id("query"))),
 				op(id("existing"), "!=", id("nil")),
@@ -500,46 +589,95 @@ func databasesqlPreparedPreparedDBTXFinishPrepare() ast.Decl {
 
 // databasesqlPreparedPreparedDBTXWarm builds the PreparedDBTX.warm declaration.
 //
-// Only one preparation per static query may run at a time. Background preparation can
-// outlive the triggering call and is cancelled and awaited by Close.
+// One goroutine prepares the queued statements in turn. They all need a connection of the
+// same pool, which can have only one, so more goroutines would only wait for it together.
+// No goroutine prepares a queued query until its turn, so a caller that cannot wait
+// prepares it itself.
 //
 // Returns ast.Decl which declares it.
 func databasesqlPreparedPreparedDBTXWarm() ast.Decl {
 	return method(
 		"prepared *PreparedDBTX",
 		"warm",
-		"func(ctx context.Context, query string)",
+		"func(query string)",
 		do(calls("prepared.mu.Lock")),
 		later(calls("prepared.mu.Unlock")),
-		define("name, lazy", index(sel("prepared.lazy"), id("query"))),
+		define("_, waiting", index(sel("prepared.waiting"), id("query"))),
+		when(op(op(sel("prepared.closed"), "||", id("waiting")), "||", op(index(sel("prepared.inflight"), id("query")), "!=", id("nil"))), ret()),
 		when(
-			op(
+			op(sel("prepared.waiting"), "==", id("nil")),
+			set(sel("prepared.waiting"), calls("make", typ("map[string]struct{}"))),
+		),
+		set(index(sel("prepared.waiting"), id("query")), composite(typ("struct{}"))),
+		set(sel("prepared.queued"), calls("append", sel("prepared.queued"), id("query"))),
+		when(
+			un("!", sel("prepared.draining")),
+			set(sel("prepared.draining"), id("true")),
+			do(calls("prepared.warming.Go", sel("prepared.warmQueued"))),
+		),
+	)
+}
+
+// databasesqlPreparedPreparedDBTXWarmQueued builds the PreparedDBTX.warmQueued
+// declaration.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedPreparedDBTXWarmQueued() ast.Decl {
+	return method(
+		"prepared *PreparedDBTX",
+		"warmQueued",
+		"func()",
+		loop(
+			nil,
+			nil,
+			nil,
+			define("ctx, query, call", calls("prepared.nextQueued")),
+			when(op(id("call"), "==", id("nil")), ret()),
+			do(calls("prepared.warmStatement", id("ctx"), id("query"), index(sel("prepared.lazy"), id("query")), id("call"))),
+		),
+	)
+}
+
+// databasesqlPreparedPreparedDBTXNextQueued builds the PreparedDBTX.nextQueued
+// declaration.
+//
+// The context is the wrapper's own, so background work keeps no value of the request that
+// started it. Close cancels it. Queries that a caller prepared meanwhile are skipped.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedPreparedDBTXNextQueued() ast.Decl {
+	return method(
+		"prepared *PreparedDBTX",
+		"nextQueued",
+		"func() (context.Context, string, *sglPrepareCall)",
+		do(calls("prepared.mu.Lock")),
+		later(calls("prepared.mu.Unlock")),
+		loop(
+			nil,
+			op(op(calls("len", sel("prepared.queued")), ">", num("0")), "&&", un("!", sel("prepared.closed"))),
+			nil,
+			define("query", index(sel("prepared.queued"), num("0"))),
+			set(sel("prepared.queued"), slice(sel("prepared.queued"), num("1"), nil, nil)),
+			do(calls("delete", sel("prepared.waiting"), id("query"))),
+			when(
 				op(
-					op(sel("prepared.closed"), "||", un("!", id("lazy"))),
-					"||",
 					op(index(sel("prepared.stmts"), id("query")), "!=", id("nil")),
+					"||",
+					op(index(sel("prepared.inflight"), id("query")), "!=", id("nil")),
 				),
-				"||",
-				op(index(sel("prepared.inflight"), id("query")), "!=", id("nil")),
+				jump("continue", ""),
 			),
-			ret(),
-		),
-		define("detached, cancel", calls("context.WithCancelCause", calls("context.WithoutCancel", id("ctx")))),
-		define("call", databasesqlPreparedNewCall(id("cancel"))),
-		when(
-			op(sel("prepared.inflight"), "==", id("nil")),
-			set(sel("prepared.inflight"), calls("make", typ("map[string]*sglPrepareCall"))),
-		),
-		set(index(sel("prepared.inflight"), id("query")), id("call")),
-		do(
-			calls(
-				"prepared.warming.Go",
-				closure(
-					"func()",
-					do(calls("prepared.warmStatement", id("detached"), id("query"), id("name"), id("call"))),
-				),
+			define("ctx, cancel", calls("context.WithCancelCause", calls("context.Background"))),
+			define("call", databasesqlPreparedNewCall(id("cancel"))),
+			when(
+				op(sel("prepared.inflight"), "==", id("nil")),
+				set(sel("prepared.inflight"), calls("make", typ("map[string]*sglPrepareCall"))),
 			),
+			set(index(sel("prepared.inflight"), id("query")), id("call")),
+			ret(id("ctx"), id("query"), id("call")),
 		),
+		assign(exprs(sel("prepared.queued"), sel("prepared.waiting"), sel("prepared.draining")), "=", id("nil"), id("nil"), id("false")),
+		ret(id("nil"), str(""), id("nil")),
 	)
 }
 
@@ -618,7 +756,11 @@ func databasesqlPreparedPreparedDBTXCompletePrepare() ast.Decl {
 			branch(
 				nil,
 				sel("prepared.closed"),
-				stmts(set(id("discard"), id("statement")), set(id("statement"), id("nil"))),
+				stmts(
+					set(id("discard"), id("statement")),
+					set(id("statement"), id("nil")),
+					set(id("err"), id("ErrSglPreparedClosed")),
+				),
 				block(set(index(sel("prepared.stmts"), id("query")), id("statement"))),
 			),
 		),
@@ -651,7 +793,19 @@ func databasesqlPreparedNewCall(cancel ast.Expr) ast.Expr {
 	)
 }
 
+// databasesqlPreparedSglBoundStatement builds the sglBoundStatement declaration.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedSglBoundStatement() ast.Decl {
+	return single(
+		"type",
+		named("sglBoundStatement", "", structure(field("cached", typ("*sql.Stmt")), field("bound", typ("*sql.Stmt")))),
+	)
+}
+
 // databasesqlPreparedPreparedTx builds the preparedTx declaration.
+//
+// Most transactions bind few statements, so the first three need no map.
 //
 // Returns ast.Decl which declares it.
 func databasesqlPreparedPreparedTx() ast.Decl {
@@ -664,7 +818,9 @@ func databasesqlPreparedPreparedTx() ast.Decl {
 				field("source", typ("*PreparedDBTX")),
 				field("transaction", typ("*sql.Tx")),
 				field("statements", typ("map[*sql.Stmt]*sql.Stmt")),
+				field("inline", typ("[3]sglBoundStatement")),
 				field("mu", typ("sync.Mutex")),
+				field("refused", id("bool")),
 			),
 		),
 	)
@@ -678,12 +834,14 @@ func databasesqlPreparedPreparedTxExecContext() ast.Decl {
 		"bound *preparedTx",
 		"ExecContext",
 		"func(ctx context.Context, query string, arguments ...any) (sql.Result, error)",
-		define("statement", calls("bound.bind", id("ctx"), id("query"))),
+		when(sel("bound.refused"), ret(id("nil"), id("ErrSglPreparedClosed"))),
+		define("statement, fresh", calls("bound.bind", id("ctx"), id("query"))),
 		when(
 			op(id("statement"), "==", id("nil")),
 			ret(spread(calls("bound.transaction.ExecContext", id("ctx"), id("query"), id("arguments")))),
 		),
 		define("result, execErr", spread(calls("statement.ExecContext", id("ctx"), id("arguments")))),
+		when(op(id("fresh"), "&&", op(id("execErr"), "!=", id("nil"))), do(calls("bound.forget", id("statement")))),
 		when(
 			calls("sglEndedWith", id("execErr")),
 			ret(spread(calls("bound.transaction.ExecContext", id("ctx"), id("query"), id("arguments")))),
@@ -701,12 +859,14 @@ func databasesqlPreparedPreparedTxQueryContext() ast.Decl {
 		"bound *preparedTx",
 		"QueryContext",
 		"func(ctx context.Context, query string, arguments ...any) (*sql.Rows, error)",
-		define("statement", calls("bound.bind", id("ctx"), id("query"))),
+		when(sel("bound.refused"), ret(id("nil"), id("ErrSglPreparedClosed"))),
+		define("statement, fresh", calls("bound.bind", id("ctx"), id("query"))),
 		when(
 			op(id("statement"), "==", id("nil")),
 			ret(spread(calls("bound.transaction.QueryContext", id("ctx"), id("query"), id("arguments")))),
 		),
 		define("rows, queryErr", spread(calls("statement.QueryContext", id("ctx"), id("arguments")))),
+		when(op(id("fresh"), "&&", op(id("queryErr"), "!=", id("nil"))), do(calls("bound.forget", id("statement")))),
 		when(
 			calls("sglEndedWith", id("queryErr")),
 			ret(spread(calls("bound.transaction.QueryContext", id("ctx"), id("query"), id("arguments")))),
@@ -724,12 +884,14 @@ func databasesqlPreparedPreparedTxQueryRowContext() ast.Decl {
 		"bound *preparedTx",
 		"QueryRowContext",
 		"func(ctx context.Context, query string, arguments ...any) *sql.Row",
-		define("statement", calls("bound.bind", id("ctx"), id("query"))),
+		when(sel("bound.refused"), ret(calls("sglFailedRow", id("ctx"), sel("bound.source.db"), id("query"), id("ErrSglPreparedClosed")))),
+		define("statement, fresh", calls("bound.bind", id("ctx"), id("query"))),
 		when(
 			op(id("statement"), "==", id("nil")),
 			ret(spread(calls("bound.transaction.QueryRowContext", id("ctx"), id("query"), id("arguments")))),
 		),
 		define("row", spread(calls("statement.QueryRowContext", id("ctx"), id("arguments")))),
+		when(op(id("fresh"), "&&", op(calls("row.Err"), "!=", id("nil"))), do(calls("bound.forget", id("statement")))),
 		when(
 			calls("sglEndedWith", calls("row.Err")),
 			ret(spread(calls("bound.transaction.QueryRowContext", id("ctx"), id("query"), id("arguments")))),
@@ -742,18 +904,19 @@ func databasesqlPreparedPreparedTxQueryRowContext() ast.Decl {
 //
 // A cached statement is bound to the transaction. When a static query has no cached
 // statement, the transaction can run it directly while preparation happens in the
-// background for later calls.
+// background for later calls. A transaction that is open when the wrapper closes finishes
+// without prepared statements.
 //
 // Returns ast.Decl which declares it.
 func databasesqlPreparedPreparedTxBind() ast.Decl {
 	return method(
 		"bound *preparedTx",
 		"bind",
-		"func(ctx context.Context, query string) *sql.Stmt",
-		define("cached, _, canPrepare", calls("bound.source.lookup", id("query"))),
+		"func(ctx context.Context, query string) (statement *sql.Stmt, fresh bool)",
+		define("cached, _, canPrepare, _", calls("bound.source.lookup", id("query"))),
 		when(op(id("cached"), "!=", id("nil")), ret(calls("bound.bindCached", id("ctx"), id("cached")))),
-		when(id("canPrepare"), do(calls("bound.source.warm", id("ctx"), id("query")))),
-		ret(id("nil")),
+		when(id("canPrepare"), do(calls("bound.source.warm", id("query")))),
+		ret(id("nil"), id("false")),
 	)
 }
 
@@ -767,26 +930,109 @@ func databasesqlPreparedPreparedTxBindCached() ast.Decl {
 	return method(
 		"bound *preparedTx",
 		"bindCached",
-		"func(ctx context.Context, cached *sql.Stmt) *sql.Stmt",
+		"func(ctx context.Context, cached *sql.Stmt) (statement *sql.Stmt, fresh bool)",
 		do(calls("bound.mu.Lock")),
-		define("transactional, found", index(sel("bound.statements"), id("cached"))),
+		define("transactional, found", calls("bound.find", id("cached"))),
 		do(calls("bound.mu.Unlock")),
-		when(id("found"), ret(id("transactional"))),
+		when(id("found"), ret(id("transactional"), id("false"))),
 		blank(),
-		define("fresh", calls("bound.transaction.StmtContext", id("ctx"), id("cached"))),
+		define("created", calls("bound.transaction.StmtContext", id("ctx"), id("cached"))),
 		do(calls("bound.mu.Lock")),
-		assign(exprs(id("transactional"), id("found")), "=", index(sel("bound.statements"), id("cached"))),
-		when(
-			un("!", id("found")),
-			when(
-				op(sel("bound.statements"), "==", id("nil")),
-				set(sel("bound.statements"), calls("make", typ("map[*sql.Stmt]*sql.Stmt"))),
-			),
-			set(index(sel("bound.statements"), id("cached")), id("fresh")),
-		),
+		assign(exprs(id("transactional"), id("found")), "=", calls("bound.find", id("cached"))),
+		when(un("!", id("found")), do(calls("bound.remember", id("cached"), id("created")))),
 		do(calls("bound.mu.Unlock")),
-		when(id("found"), set(id("_"), calls("fresh.Close")), ret(id("transactional"))),
-		ret(id("fresh")),
+		when(id("found"), set(id("_"), calls("created.Close")), ret(id("transactional"), id("false"))),
+		ret(id("created"), id("true")),
+	)
+}
+
+// databasesqlPreparedPreparedTxFind builds the preparedTx.find declaration.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedPreparedTxFind() ast.Decl {
+	return method(
+		"bound *preparedTx",
+		"find",
+		"func(cached *sql.Stmt) (*sql.Stmt, bool)",
+		each(
+			id("_"),
+			id("entry"),
+			":=",
+			sel("bound.inline"),
+			when(op(sel("entry.cached"), "==", id("cached")), ret(sel("entry.bound"), id("true"))),
+		),
+		define("statement, found", index(sel("bound.statements"), id("cached"))),
+		ret(id("statement"), id("found")),
+	)
+}
+
+// databasesqlPreparedPreparedTxRemember builds the preparedTx.remember declaration.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedPreparedTxRemember() ast.Decl {
+	return method(
+		"bound *preparedTx",
+		"remember",
+		"func(cached, fresh *sql.Stmt)",
+		each(
+			id("index"),
+			nil,
+			":=",
+			sel("bound.inline"),
+			when(
+				op(dot(index(sel("bound.inline"), id("index")), "cached"), "==", id("nil")),
+				set(
+					index(sel("bound.inline"), id("index")),
+					composite(id("sglBoundStatement"), kv(id("cached"), id("cached")), kv(id("bound"), id("fresh"))),
+				),
+				ret(),
+			),
+		),
+		when(
+			op(sel("bound.statements"), "==", id("nil")),
+			set(sel("bound.statements"), calls("make", typ("map[*sql.Stmt]*sql.Stmt"))),
+		),
+		set(index(sel("bound.statements"), id("cached")), id("fresh")),
+	)
+}
+
+// databasesqlPreparedPreparedTxForget builds the preparedTx.forget declaration.
+//
+// Tx.StmtContext reports a failure through the statement it returns, which then fails in
+// every later call. A failed first use forgets the statement, so the next use binds it
+// again. A later failure comes from the call and not from the binding, and keeping the
+// statement then stops the transaction from gathering a new one for each failure.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedPreparedTxForget() ast.Decl {
+	return method(
+		"bound *preparedTx",
+		"forget",
+		"func(statement *sql.Stmt)",
+		do(calls("bound.mu.Lock")),
+		later(calls("bound.mu.Unlock")),
+		each(
+			id("index"),
+			nil,
+			":=",
+			sel("bound.inline"),
+			when(
+				op(dot(index(sel("bound.inline"), id("index")), "bound"), "==", id("statement")),
+				set(index(sel("bound.inline"), id("index")), composite(id("sglBoundStatement"))),
+				ret(),
+			),
+		),
+		each(
+			id("cached"),
+			id("remembered"),
+			":=",
+			sel("bound.statements"),
+			when(
+				op(id("remembered"), "==", id("statement")),
+				do(calls("delete", sel("bound.statements"), id("cached"))),
+				ret(),
+			),
+		),
 	)
 }
 
@@ -834,16 +1080,10 @@ func databasesqlPreparedPrepareLazy() ast.Decl {
 	return function(
 		"PrepareLazy",
 		"func(db *sql.DB, options ...PrepareLazyOption) *PreparedDBTX",
-		define("staticQueries", calls("sglPreparedQueries")),
-		define("lazy", calls("make", typ("map[string]string"), calls("len", id("staticQueries")))),
-		each(
-			id("_"),
-			id("query"),
-			":=",
-			id("staticQueries"),
-			set(index(id("lazy"), sel("query.sql")), sel("query.name")),
+		define(
+			"prepared",
+			databasesqlPreparedNewWrapper(calls("make", typ("map[string]*sql.Stmt")), calls("sglStatementNames")),
 		),
-		define("prepared", databasesqlPreparedNewWrapper(calls("make", typ("map[string]*sql.Stmt")), id("lazy"))),
 		each(
 			id("_"),
 			id("option"),
@@ -870,10 +1110,13 @@ func databasesqlPreparedNewWrapper(stmts, lazy ast.Expr) ast.Expr {
 			kv(id("stmts"), stmts),
 			kv(id("lazy"), lazy),
 			kv(id("inflight"), id("nil")),
+			kv(id("waiting"), id("nil")),
+			kv(id("queued"), id("nil")),
 			kv(id("warming"), composite(typ("sync.WaitGroup"))),
 			kv(id("warmTimeout"), id("sglWarmTimeout")),
 			kv(id("mu"), composite(typ("sync.RWMutex"))),
 			kv(id("closed"), id("false")),
+			kv(id("draining"), id("false")),
 		),
 	)
 }
@@ -915,13 +1158,39 @@ func databasesqlPreparedSglCloseStatements() ast.Decl {
 
 // databasesqlPreparedSglEndedWith builds the sglEndedWith declaration.
 //
+// A statement of another pool cannot run in a transaction either. database/sql exports
+// neither error.
+//
 // Returns ast.Decl which declares it.
 func databasesqlPreparedSglEndedWith() ast.Decl {
 	return function(
 		"sglEndedWith",
 		"func(err error) bool",
 		ret(
-			op(op(id("err"), "!=", id("nil")), "&&", op(calls("err.Error"), "==", id("sglStatementClosed"))),
+			op(
+				op(id("err"), "!=", id("nil")),
+				"&&",
+				paren(
+					op(
+						op(calls("err.Error"), "==", id("sglStatementClosed")),
+						"||",
+						op(calls("err.Error"), "==", id("sglStatementForeign")),
+					),
+				),
+			),
 		),
+	)
+}
+
+// databasesqlPreparedSglFailedRow builds the sglFailedRow declaration.
+//
+// Returns ast.Decl which declares it.
+func databasesqlPreparedSglFailedRow() ast.Decl {
+	return function(
+		"sglFailedRow",
+		"func(ctx context.Context, db *sql.DB, query string, err error) *sql.Row",
+		define("failed", composite(id("sglFailedContext"), kv(id("Context"), id("ctx")), kv(id("err"), id("err")), kv(id("done"), calls("make", typ("chan struct{}"))))),
+		do(calls("close", sel("failed.done"))),
+		ret(calls("db.QueryRowContext", id("failed"), id("query"))),
 	)
 }

@@ -1898,3 +1898,49 @@ func TestFunctionResolverTypesAnArgumentFromTheFunctionItsCallReaches(t *testing
 		})
 	}
 }
+
+func TestMisnamedArgumentReportsNamesACreatedFunctionDoesNotHave(t *testing.T) {
+	t.Parallel()
+
+	catalogue := fakedialect.NewCatalogue("public")
+	catalogue.Schemas["public"].Functions["describe"] = []*sqlmodel.Function{
+		functionSignature("describe", intType, functionArgument("value", intType)),
+		functionSignature("describe", textType, functionArgument("label", textType)),
+	}
+	builtins := &ast.FunctionCatalogue{Functions: map[string][]*sqlmodel.Function{
+		"read_file": {functionSignature("read_file", textType, functionArgument("path", textType))},
+	}}
+	resolver := NewFunctionResolver(builtins, catalogue, &fakedialect.Engine{})
+	named := func(name string) ast.Expression {
+		return &ast.NamedArgumentExpression{Name: name, Value: &ast.UnknownExpression{}}
+	}
+
+	testCases := []struct {
+		name      string
+		function  string
+		want      string
+		arguments []ast.Expression
+	}{
+		{name: "a name of either overload", function: "describe", arguments: []ast.Expression{named("value"), named("LABEL")}, want: ""},
+		{name: "a positional argument", function: "describe", arguments: []ast.Expression{&ast.UnknownExpression{}}, want: ""},
+		{name: "a name no overload has", function: "describe", arguments: []ast.Expression{named("colour")}, want: `function "describe" has no argument named "colour"`},
+		{name: "a name passed twice", function: "public.describe", arguments: []ast.Expression{named("value"), named("Value")},
+			want: `the call of function "public.describe" passes argument "Value" twice`},
+		{name: "an option of a built-in", function: "read_file", arguments: []ast.Expression{named("header")}, want: ""},
+		{name: "a function nobody declared", function: "missing", arguments: []ast.Expression{named("value")}, want: ""},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			problem := resolver.misnamedArgument(testCase.function, testCase.arguments)
+			if testCase.want == "" {
+				require.Nil(t, problem)
+				return
+			}
+			require.NotNil(t, problem)
+			require.Equal(t, diag.CodeUnknownFunction, problem.Code)
+			require.Contains(t, problem.Error(), testCase.want)
+		})
+	}
+}

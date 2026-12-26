@@ -27,7 +27,6 @@ import (
 	"seagull.sh/seagull/internal/emit"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/gogen"
-	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gogen/helpers"
 	"seagull.sh/seagull/internal/gogen/models"
 	"seagull.sh/seagull/internal/gomodel"
@@ -104,7 +103,7 @@ func Package(ctx context.Context, original *emit.Request, driver *gogen.Driver) 
 		files = append(files, namesFile)
 	}
 
-	return finishPackage(ctx, &helperPlan, files, helperFiles, declarations.referenced, registry)
+	return finishPackage(ctx, &helperPlan, files, declarations.referenced, registry)
 }
 
 // finishPackage adds the helper files the generated code turned out to refer to and
@@ -114,15 +113,13 @@ func Package(ctx context.Context, original *emit.Request, driver *gogen.Driver) 
 // files refer to.
 // Takes files ([]gomodel.GeneratedFile) which hold the files generated so far, none of
 // them empty.
-// Takes driverFiles ([]gomodel.GeneratedFile) which may declare names used by private
-// imports.
 // Takes roots (map[string]struct{}) which lists names needed by the generated package.
 // Takes registry (*helpers.Registry) which indexes helper declarations and their
 // dependencies.
 //
 // Returns []gomodel.GeneratedFile which holds the package's files.
 // Returns error when a helper cannot be generated or the context is done.
-func finishPackage(ctx context.Context, emission *gogen.PackagePlan, files, driverFiles []gomodel.GeneratedFile,
+func finishPackage(ctx context.Context, emission *gogen.PackagePlan, files []gomodel.GeneratedFile,
 	roots map[string]struct{}, registry *helpers.Registry,
 ) ([]gomodel.GeneratedFile, error) {
 	request := emission.Request
@@ -139,7 +136,7 @@ func finishPackage(ctx context.Context, emission *gogen.PackagePlan, files, driv
 	if err != nil {
 		return nil, fmt.Errorf("emitting the Null type for %s: %w", request.Package, err)
 	}
-	valueFiles, err := valueHelperFiles(ctx, emission, referenced, driverFiles)
+	valueFiles, err := valueHelperFiles(ctx, emission, referenced)
 	if err != nil {
 		return nil, err
 	}
@@ -164,25 +161,20 @@ func finishPackage(ctx context.Context, emission *gogen.PackagePlan, files, driv
 // files refer to.
 // Takes referenced (map[string]struct{}) which lists names used by generated
 // declarations.
-// Takes driverFiles ([]gomodel.GeneratedFile) which may declare names used by private
-// imports.
 //
 // Returns []gomodel.GeneratedFile which holds the helper files, or none.
 // Returns error when a helper cannot be rendered or the context is done.
-func valueHelperFiles(ctx context.Context, emission *gogen.PackagePlan, referenced map[string]struct{}, driverFiles []gomodel.GeneratedFile) ([]gomodel.GeneratedFile, error) {
+func valueHelperFiles(ctx context.Context, emission *gogen.PackagePlan, referenced map[string]struct{}) ([]gomodel.GeneratedFile, error) {
 	if err := stopped(ctx, "value helpers for "+emission.Request.Package); err != nil {
 		return nil, err
-	}
-	bulkArguments := func(packageName string, vocabulary helpers.Vocabulary) (gomodel.GeneratedFile, error) {
-		qualifier := bulkUnsafeQualifier(emission.Request.Naming.Interface, referenced, emission.Vocabulary.HelperRegistry(), driverFiles)
-		return helpers.BulkArguments(packageName, vocabulary, qualifier)
 	}
 	helperFiles := []struct {
 		render func(packageName string, vocabulary helpers.Vocabulary) (gomodel.GeneratedFile, error)
 		what   string
 		roots  []string
 	}{
-		{render: bulkArguments, roots: []string{gogen.SuffixBulkColumn, gogen.SuffixBulkPair, gogen.SuffixBulkIntegerText, gogen.SuffixBulkBindPage}, what: "the scalar argument helper"},
+		{render: helpers.BulkArguments, roots: []string{gogen.SuffixBulkColumn, gogen.SuffixBulkPair, gogen.SuffixBulkIntegerText, gogen.SuffixBulkBindPage}, what: "the scalar argument helper"},
+		{render: helpers.CompleteBatches, roots: []string{gogen.SuffixCompleteBatch}, what: "the batch check"},
 		{render: helpers.ScanText, roots: []string{gogen.SuffixParentText}, what: "the grouped text scanner"},
 		{render: helpers.ScanNumbers, roots: []string{gogen.SuffixScanNumber}, what: "the number scanner"},
 		{render: helpers.ScanArrays, roots: []string{gogen.SuffixScanArray}, what: "the array scanner"},
@@ -208,30 +200,6 @@ func valueHelperFiles(ctx context.Context, emission *gogen.PackagePlan, referenc
 	return files, nil
 }
 
-// bulkUnsafeQualifier chooses an unsafe import name that avoids generated and driver
-// declarations.
-//
-// Takes interfaceName (string) which names the generated querier interface.
-// Takes referenced (map[string]struct{}) which lists names used by generated
-// declarations.
-// Takes registry (*helpers.Registry) which indexes helper declarations and their
-// dependencies.
-// Takes driverFiles ([]gomodel.GeneratedFile) which contains the driver-specific helper
-// files.
-//
-// Returns string which names the unsafe import without colliding with generated
-// identifiers.
-func bulkUnsafeQualifier(interfaceName string, referenced map[string]struct{}, registry *helpers.Registry, driverFiles []gomodel.GeneratedFile) string {
-	return goast.ClaimUnique("unsafe", make(map[string]int), func(candidate string) bool {
-		if _, used := referenced[candidate]; used || candidate == interfaceName || registry.Declares(candidate) {
-			return false
-		}
-		return !slices.ContainsFunc(driverFiles, func(file gomodel.GeneratedFile) bool {
-			return bytes.Contains(file.Content, []byte(candidate))
-		})
-	})
-}
-
 // querierFiles generates the querier file and, when the naming plan names one, the file
 // of the interface of the query methods.
 //
@@ -247,7 +215,7 @@ func querierFiles(ctx context.Context, emission *gogen.PackagePlan, declarations
 	if err := stopped(ctx, "the querier for "+request.Package); err != nil {
 		return nil, err
 	}
-	querierFile, err := emitkit.Querier(request.Package, driver.Querier, request.Style.ModernIdioms, declarations.referenced)
+	querierFile, err := emitkit.Querier(request.Package, driver.Querier, request.Style.ErrorPrefix, request.Style.ModernIdioms, declarations.referenced)
 	if err != nil {
 		return nil, fmt.Errorf("emitting querier for %s: %w", request.Package, err)
 	}

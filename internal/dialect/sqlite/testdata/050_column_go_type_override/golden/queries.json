@@ -57,7 +57,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "id",
-        "Nullable": true,
         "Number": 1,
         "Origin": {
           "Column": "id",

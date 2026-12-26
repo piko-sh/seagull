@@ -142,7 +142,7 @@ func (p *parser) projectionBoundaryPosition() int {
 	depth := 0
 	for !p.AtEnd() {
 		current := p.Current()
-		if depth == 0 && tokenIsTopLevelStop(current, projectionStopKeywords) {
+		if depth == 0 && p.atTopLevelStop(projectionStopKeywords) {
 			break
 		}
 		newDepth, halt := advanceParenDepth(current, depth)

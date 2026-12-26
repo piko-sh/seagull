@@ -50,6 +50,7 @@ func StyleOf(p *Preset, packageNames map[string]string) emit.Style {
 		NullablePointers:  p.NullablePointers,
 		DocComments:       p.DocComments,
 		ReuseModels:       p.ReuseModels,
+		AlignFields:       p.AlignFields,
 		ModernIdioms:      p.ModernIdioms,
 		WrapErrors:        p.WrapErrors,
 	}

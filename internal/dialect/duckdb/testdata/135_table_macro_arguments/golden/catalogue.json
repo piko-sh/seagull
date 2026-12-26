@@ -1,0 +1,528 @@
+{
+  "DefaultSchema": "main",
+  "Identifiers": {
+    "Insensitive": true,
+    "Unquoted": "none"
+  },
+  "Schemas": {
+    "main": {
+      "CompositeTypes": {
+        "__sgl_udf_echoed__unknown_c18__row": {
+          "Anonymous": true,
+          "Fields": [
+            {
+              "GeneratedKind": "none",
+              "Name": "anything",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 4
+              },
+              "SQLType": {
+                "Category": "unknown"
+              }
+            }
+          ],
+          "Name": "__sgl_udf_echoed__unknown_c18__row",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 4
+          },
+          "Schema": "main"
+        },
+        "__sgl_udf_recent_visitors__unknown_c18__row": {
+          "Anonymous": true,
+          "Fields": [
+            {
+              "GeneratedKind": "none",
+              "Name": "visitor",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 3
+              },
+              "SQLType": {
+                "Category": "unknown"
+              }
+            }
+          ],
+          "Name": "__sgl_udf_recent_visitors__unknown_c18__row",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 3
+          },
+          "Schema": "main"
+        },
+        "__sgl_udf_visits_by__unknown_c18_unknown_c18__row": {
+          "Anonymous": true,
+          "Fields": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 2
+              },
+              "SQLType": {
+                "Category": "unknown"
+              }
+            }
+          ],
+          "Name": "__sgl_udf_visits_by__unknown_c18_unknown_c18__row",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 2
+          },
+          "Schema": "main"
+        },
+        "__sgl_udf_visits_deeper_than__unknown_c18__row": {
+          "Anonymous": true,
+          "Fields": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 7
+              },
+              "SQLType": {
+                "Category": "unknown"
+              }
+            }
+          ],
+          "Name": "__sgl_udf_visits_deeper_than__unknown_c18__row",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 7
+          },
+          "Schema": "main"
+        },
+        "__sgl_udf_visits_maybe_by__unknown_c18__row": {
+          "Anonymous": true,
+          "Fields": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 5
+              },
+              "SQLType": {
+                "Category": "unknown"
+              }
+            }
+          ],
+          "Name": "__sgl_udf_visits_maybe_by__unknown_c18__row",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 5
+          },
+          "Schema": "main"
+        },
+        "__sgl_udf_visits_named__unknown_c18__row": {
+          "Anonymous": true,
+          "Fields": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 6
+              },
+              "SQLType": {
+                "Category": "unknown"
+              }
+            }
+          ],
+          "Name": "__sgl_udf_visits_named__unknown_c18__row",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 6
+          },
+          "Schema": "main"
+        },
+        "__sgl_udf_visits_since__unknown_c18__row": {
+          "Anonymous": true,
+          "Fields": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "unknown"
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "visitor",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 1
+              },
+              "SQLType": {
+                "Category": "unknown"
+              }
+            }
+          ],
+          "Name": "__sgl_udf_visits_since__unknown_c18__row",
+          "Origin": {
+            "Filename": "001_schema.up.sql",
+            "Statement": 1
+          },
+          "Schema": "main"
+        }
+      },
+      "Functions": {
+        "echoed": [
+          {
+            "ArgumentReadings": [
+              {
+                "Type": {
+                  "Category": "unknown"
+                }
+              }
+            ],
+            "Arguments": [
+              {
+                "Name": "anything",
+                "Type": {
+                  "Category": "unknown"
+                }
+              }
+            ],
+            "BodySQL": "SELECT anything AS anything",
+            "DataAccess": "read-only",
+            "Language": "sql",
+            "MinArguments": 1,
+            "Name": "echoed",
+            "NullableBehaviour": "called-on-null",
+            "Origin": {
+              "Filename": "001_schema.up.sql",
+              "Statement": 4
+            },
+            "ReturnType": {
+              "Category": "composite",
+              "EngineName": "__sgl_udf_echoed__unknown_c18__row",
+              "Schema": "main"
+            },
+            "ReturnsSet": true
+          }
+        ],
+        "recent_visitors": [
+          {
+            "ArgumentReadings": [
+              {
+                "Type": {
+                  "Category": "temporal",
+                  "EngineName": "timestamptz",
+                  "Temporal": "timestamp",
+                  "TimeZone": true
+                }
+              }
+            ],
+            "Arguments": [
+              {
+                "Name": "moment",
+                "Type": {
+                  "Category": "unknown"
+                }
+              }
+            ],
+            "BodySQL": "SELECT visitor FROM visits_since(moment)",
+            "DataAccess": "read-only",
+            "Language": "sql",
+            "MinArguments": 1,
+            "Name": "recent_visitors",
+            "NullableBehaviour": "called-on-null",
+            "Origin": {
+              "Filename": "001_schema.up.sql",
+              "Statement": 3
+            },
+            "ReturnType": {
+              "Category": "composite",
+              "EngineName": "__sgl_udf_recent_visitors__unknown_c18__row",
+              "Schema": "main"
+            },
+            "ReturnsSet": true
+          }
+        ],
+        "visits_by": [
+          {
+            "ArgumentReadings": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "varchar"
+                }
+              },
+              {
+                "Type": {
+                  "Category": "integer",
+                  "EngineName": "int4",
+                  "Width": 32
+                }
+              }
+            ],
+            "Arguments": [
+              {
+                "Name": "who",
+                "Type": {
+                  "Category": "unknown"
+                }
+              },
+              {
+                "IsOptional": true,
+                "Name": "most",
+                "Type": {
+                  "Category": "unknown"
+                }
+              }
+            ],
+            "BodySQL": "WITH theirs AS (SELECT v.id FROM visits AS v WHERE v.visitor = who)\n    SELECT id FROM theirs LIMIT most",
+            "DataAccess": "read-only",
+            "Language": "sql",
+            "MinArguments": 1,
+            "Name": "visits_by",
+            "NullableBehaviour": "called-on-null",
+            "Origin": {
+              "Filename": "001_schema.up.sql",
+              "Statement": 2
+            },
+            "ReturnType": {
+              "Category": "composite",
+              "EngineName": "__sgl_udf_visits_by__unknown_c18_unknown_c18__row",
+              "Schema": "main"
+            },
+            "ReturnsSet": true
+          }
+        ],
+        "visits_deeper_than": [
+          {
+            "ArgumentReadings": [
+              {
+                "Type": {
+                  "Category": "float",
+                  "EngineName": "float8",
+                  "Width": 64
+                }
+              }
+            ],
+            "Arguments": [
+              {
+                "Name": "depth",
+                "Type": {
+                  "Category": "unknown"
+                }
+              }
+            ],
+            "BodySQL": "SELECT id FROM visits WHERE visits.metres \u003e depth",
+            "DataAccess": "read-only",
+            "Language": "sql",
+            "MinArguments": 1,
+            "Name": "visits_deeper_than",
+            "NullableBehaviour": "called-on-null",
+            "Origin": {
+              "Filename": "001_schema.up.sql",
+              "Statement": 7
+            },
+            "ReturnType": {
+              "Category": "composite",
+              "EngineName": "__sgl_udf_visits_deeper_than__unknown_c18__row",
+              "Schema": "main"
+            },
+            "ReturnsSet": true
+          }
+        ],
+        "visits_maybe_by": [
+          {
+            "ArgumentReadings": [
+              {
+                "Nullable": true,
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "varchar"
+                }
+              }
+            ],
+            "Arguments": [
+              {
+                "Name": "who",
+                "Type": {
+                  "Category": "unknown"
+                }
+              }
+            ],
+            "BodySQL": "SELECT id FROM visits WHERE who IS NULL OR visitor = who",
+            "DataAccess": "read-only",
+            "Language": "sql",
+            "MinArguments": 1,
+            "Name": "visits_maybe_by",
+            "NullableBehaviour": "called-on-null",
+            "Origin": {
+              "Filename": "001_schema.up.sql",
+              "Statement": 5
+            },
+            "ReturnType": {
+              "Category": "composite",
+              "EngineName": "__sgl_udf_visits_maybe_by__unknown_c18__row",
+              "Schema": "main"
+            },
+            "ReturnsSet": true
+          }
+        ],
+        "visits_named": [
+          {
+            "ArgumentReadings": [
+              {
+                "Type": {
+                  "Category": "text",
+                  "EngineName": "varchar"
+                }
+              }
+            ],
+            "Arguments": [
+              {
+                "Name": "who",
+                "Type": {
+                  "Category": "unknown"
+                }
+              }
+            ],
+            "BodySQL": "SELECT id FROM visits_by(who =\u003e who, most =\u003e 3)",
+            "DataAccess": "read-only",
+            "Language": "sql",
+            "MinArguments": 1,
+            "Name": "visits_named",
+            "NullableBehaviour": "called-on-null",
+            "Origin": {
+              "Filename": "001_schema.up.sql",
+              "Statement": 6
+            },
+            "ReturnType": {
+              "Category": "composite",
+              "EngineName": "__sgl_udf_visits_named__unknown_c18__row",
+              "Schema": "main"
+            },
+            "ReturnsSet": true
+          }
+        ],
+        "visits_since": [
+          {
+            "ArgumentReadings": [
+              {
+                "Type": {
+                  "Category": "temporal",
+                  "EngineName": "timestamptz",
+                  "Temporal": "timestamp",
+                  "TimeZone": true
+                }
+              }
+            ],
+            "Arguments": [
+              {
+                "Name": "moment",
+                "Type": {
+                  "Category": "unknown"
+                }
+              }
+            ],
+            "BodySQL": "SELECT id, visitor FROM visits WHERE visited \u003e= moment",
+            "DataAccess": "read-only",
+            "Language": "sql",
+            "MinArguments": 1,
+            "Name": "visits_since",
+            "NullableBehaviour": "called-on-null",
+            "Origin": {
+              "Filename": "001_schema.up.sql",
+              "Statement": 1
+            },
+            "ReturnType": {
+              "Category": "composite",
+              "EngineName": "__sgl_udf_visits_since__unknown_c18__row",
+              "Schema": "main"
+            },
+            "ReturnsSet": true
+          }
+        ]
+      },
+      "Name": "main",
+      "Tables": {
+        "visits": {
+          "Columns": [
+            {
+              "GeneratedKind": "none",
+              "Name": "id",
+              "Origin": {
+                "Filename": "001_schema.up.sql"
+              },
+              "SQLType": {
+                "Category": "integer",
+                "EngineName": "int8",
+                "Width": 64
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "visitor",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql"
+              },
+              "SQLType": {
+                "Category": "text",
+                "EngineName": "varchar"
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "visited",
+              "Origin": {
+                "Filename": "001_schema.up.sql"
+              },
+              "SQLType": {
+                "Category": "temporal",
+                "EngineName": "timestamptz",
+                "Temporal": "timestamp",
+                "TimeZone": true
+              }
+            },
+            {
+              "GeneratedKind": "none",
+              "Name": "metres",
+              "Nullable": true,
+              "Origin": {
+                "Filename": "001_schema.up.sql",
+                "Statement": 8
+              },
+              "SQLType": {
+                "Category": "float",
+                "EngineName": "float8",
+                "Width": 64
+              }
+            }
+          ],
+          "Name": "visits",
+          "Origin": {
+            "Filename": "001_schema.up.sql"
+          },
+          "PrimaryKey": [
+            "id"
+          ],
+          "Schema": "main"
+        }
+      }
+    }
+  },
+  "SearchPath": [
+    "main"
+  ]
+}

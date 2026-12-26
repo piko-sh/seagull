@@ -1,0 +1,1031 @@
+[
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 1,
+    "Name": "ComparedWith",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ComparedWith, command: many)\nSELECT id FROM berths WHERE taken_by = $1;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE taken_by = ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 4,
+    "Name": "ReversedComparison",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ReversedComparison, command: many)\nSELECT id FROM berths WHERE $1 \u003e taken_by;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE ⟨p0⟩ \u003e taken_by;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 7,
+    "Name": "BetweenTwo",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "taken_by_from",
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "taken_by_to",
+        "Number": 2,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: BetweenTwo, command: many)\nSELECT id FROM berths WHERE taken_by BETWEEN $1 AND $2;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE taken_by BETWEEN ⟨p0⟩ AND ⟨p1⟩;⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 10,
+    "Name": "InTwo",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "in-list",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Context": "in-list",
+        "Kind": "none",
+        "Name": "taken_by_2",
+        "Number": 2,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: InTwo, command: many)\nSELECT id FROM berths WHERE taken_by IN ($1, $2);",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE taken_by IN (⟨p0⟩, ⟨p1⟩);⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 13,
+    "Name": "NullSafeComparison",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Nullable": true,
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NullSafeComparison, command: many)\nSELECT id FROM berths WHERE taken_by IS NOT DISTINCT FROM $1;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE taken_by IS NOT DISTINCT FROM ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 16,
+    "Name": "NullSafeWithRequiredColumn",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "depth",
+        "Number": 1,
+        "Origin": {
+          "Column": "depth",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NullSafeWithRequiredColumn, command: many)\nSELECT id FROM berths WHERE depth IS NOT DISTINCT FROM $1;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE depth IS NOT DISTINCT FROM ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 19,
+    "Name": "LaterArmOfADerivedTable",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "d"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "moorings",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: LaterArmOfADerivedTable, command: many)\nSELECT d.id FROM (SELECT b.id FROM berths AS b UNION ALL SELECT m.id FROM moorings AS m WHERE m.taken_by = $1) AS d;",
+    "Template": "SELECT ⟨c0:d.id⟩ FROM (SELECT b.id FROM berths AS b UNION ALL SELECT m.id FROM moorings AS m WHERE m.taken_by = ⟨p0⟩) AS d;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 22,
+    "Name": "LaterArmOfACTE",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "d",
+        "SourceTable": "d"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "moorings",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: LaterArmOfACTE, command: many)\nWITH d AS (SELECT b.id FROM berths AS b UNION ALL SELECT m.id FROM moorings AS m WHERE m.taken_by = $1) SELECT id FROM d;",
+    "Template": "WITH d AS (SELECT b.id FROM berths AS b UNION ALL SELECT m.id FROM moorings AS m WHERE m.taken_by = ⟨p0⟩) SELECT ⟨c0:id⟩ FROM d;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 25,
+    "Name": "TestedForNull",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "cast",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Nullable": true,
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: TestedForNull, command: many)\nSELECT id FROM berths WHERE $1::text IS NULL OR taken_by = $1;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE ⟨p0⟩::text IS NULL OR taken_by = ⟨p0⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 28,
+    "Name": "MaterialisedOnce",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "d",
+        "SourceTable": "d"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: MaterialisedOnce, command: many)\nWITH d AS MATERIALIZED (SELECT id FROM berths) SELECT id FROM d;",
+    "Template": "WITH d AS MATERIALIZED (SELECT id FROM berths) SELECT ⟨c0:id⟩ FROM d;"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 31,
+    "Name": "NotMaterialised",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "d",
+        "SourceTable": "d"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NotMaterialised, command: many)\nWITH d AS NOT MATERIALIZED (SELECT id FROM berths) SELECT id FROM d;",
+    "Template": "WITH d AS NOT MATERIALIZED (SELECT id FROM berths) SELECT ⟨c0:id⟩ FROM d;"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 34,
+    "Name": "SignedLimit",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "limit",
+        "Kind": "none",
+        "Name": "limit",
+        "Number": 1,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "PicksRows": true
+    },
+    "SQL": "-- sgl.query(name: SignedLimit, command: many)\nSELECT id FROM berths LIMIT +$1::bigint;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths LIMIT +⟨p0⟩::bigint;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 37,
+    "Name": "LimitPlusZero",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "limit",
+        "Kind": "none",
+        "Name": "limit",
+        "Number": 1,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "LimitParameter": 1,
+      "PicksRows": true
+    },
+    "SQL": "-- sgl.query(name: LimitPlusZero, command: many)\nSELECT id FROM berths LIMIT $1 + 0;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths LIMIT ⟨p0⟩ + 0;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 40,
+    "Name": "ComparedInASubquery",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      },
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "taken_by_2",
+        "Number": 2,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "moorings",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ComparedInASubquery, command: many)\nSELECT id FROM berths WHERE taken_by = $1 AND id IN (SELECT m.id FROM moorings AS m WHERE m.taken_by = $2);",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE taken_by = ⟨p0⟩ AND id IN (SELECT m.id FROM moorings AS m WHERE m.taken_by = ⟨p1⟩);⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 43,
+    "Name": "GivenADefault",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Number": 1,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: GivenADefault, command: many)\nSELECT id FROM berths WHERE taken_by = COALESCE($1, 'nobody');",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE taken_by = COALESCE(⟨p0⟩, 'nobody');⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 46,
+    "Name": "RowComparison",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "id",
+        "Number": 1,
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Number": 2,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: RowComparison, command: many)\nSELECT id FROM berths WHERE (id, taken_by) = ($1, $2);",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE (id, taken_by) = (⟨p0⟩, ⟨p1⟩);⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 49,
+    "Name": "InACase",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      },
+      {
+        "Name": "theirs",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "unknown",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: InACase, command: many)\nSELECT id, CASE WHEN taken_by = $1 THEN 1 ELSE 0 END AS theirs FROM berths;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:CASE WHEN taken_by = ⟨p0⟩ THEN 1 ELSE 0 END⟩ AS theirs FROM berths;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 52,
+    "Name": "SignAfterAKeyword",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "cast",
+        "Kind": "none",
+        "Name": "p1",
+        "Number": 1,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Context": "cast",
+        "Kind": "none",
+        "Name": "p2",
+        "Number": 2,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      },
+      {
+        "Context": "cast",
+        "Kind": "none",
+        "Name": "p3",
+        "Number": 3,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: SignAfterAKeyword, command: many)\nSELECT id FROM berths WHERE -$1::bigint \u003c depth AND depth BETWEEN -$2::bigint AND +$3::bigint;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE -⟨p0⟩::bigint \u003c depth AND depth BETWEEN -⟨p1⟩::bigint AND +⟨p2⟩::bigint;⟨arguments p0 p1 p2⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 55,
+    "Name": "ComparedAndNullSafeInASubquery",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "taken_by",
+        "Nullable": true,
+        "Number": 1,
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "text"
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ComparedAndNullSafeInASubquery, command: many)\nSELECT id FROM berths WHERE taken_by = $1 AND id IN (SELECT m.id FROM moorings AS m WHERE m.taken_by IS NOT DISTINCT FROM $1);",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE taken_by = ⟨p0⟩ AND id IN (SELECT m.id FROM moorings AS m WHERE m.taken_by IS NOT DISTINCT FROM ⟨p0⟩);⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 58,
+    "Name": "KeywordNamedColumn",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "shifts",
+        "SourceTable": "shifts"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "next",
+        "Nullable": true,
+        "Number": 1,
+        "Origin": {
+          "Column": "next",
+          "Table": {
+            "Name": "shifts",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: KeywordNamedColumn, command: many)\nSELECT id FROM shifts WHERE next - $1 \u003e 3;",
+    "Template": "SELECT ⟨c0:id⟩ FROM shifts WHERE next - ⟨p0⟩ \u003e 3;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 61,
+    "Name": "NegatedComparison",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "public"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "cast",
+        "Kind": "none",
+        "Name": "p1",
+        "Number": 1,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NegatedComparison, command: many)\nSELECT id FROM berths WHERE depth \u003e -$1::bigint;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE depth \u003e -⟨p0⟩::bigint;⟨arguments p0⟩"
+  }
+]

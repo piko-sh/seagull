@@ -38,7 +38,7 @@ var (
 	// The naming plan avoids these where a local could shadow a planned declaration or
 	// argument. Reservation tests check the list against generated code.
 	sharedLocals = []string{
-		"args", "builder", "ctx", "entry", "err", "exists", "groupIndex",
+		"args", "builder", "ctx", "entry", "err", "exists", "groupIndex", "groupKey",
 		"query", "results", "row", "rows", "yield",
 	}
 

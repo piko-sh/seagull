@@ -21,6 +21,7 @@ package databasesql
 import "seagull.sh/seagull/internal/testkit/emitfixture"
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"strings"
@@ -137,7 +138,7 @@ func indexOf(source, substring string) int {
 }
 
 func TestEmitQuerier(t *testing.T) {
-	file, err := emitkit.Querier("mydb", sqlQuerier, false, nil)
+	file, err := emitkit.Querier("mydb", sqlQuerier, "sgl", false, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "querier.go", file.Name)
 
@@ -177,7 +178,9 @@ func TestEmitQuerier(t *testing.T) {
 
 	assert.Contains(t, source, "func (queries *Queries) RunInTx(")
 	assert.Contains(t, source, "db.BeginTx(ctx, nil)")
-	assert.Contains(t, source, "defer transaction.Rollback()")
+	assert.Contains(t, source, "rollbackErr := transaction.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone)")
+	assert.Contains(t, source, "err = errors.Join(err, rollbackErr)")
+	assert.Contains(t, source, `panic("sgl: WithTx needs a transaction")`)
 	assert.Contains(t, source, "queries.WithTx(transaction)")
 	assert.Contains(t, source, "transaction.Commit()")
 
@@ -833,7 +836,7 @@ func TestEmitPreparedCachesOnlyStaticQueries(t *testing.T) {
 	_, parseError := parser.ParseFile(fileSet, "prepared.go", source, parser.AllErrors)
 	require.NoError(t, parseError, "generated code must be valid Go:\n%s", source)
 
-	assert.Contains(t, source, "func (prepared *PreparedDBTX) lookup(query string) (statement *sql.Stmt, name string, canPrepare bool)")
+	assert.Contains(t, source, "func (prepared *PreparedDBTX) lookup(query string) (statement *sql.Stmt, name string, canPrepare bool, err error)")
 	assert.Contains(t, source, "statement = prepared.stmts[query]")
 
 	cachedStart := strings.Index(source, "func (prepared *PreparedDBTX) lookup(")
@@ -1211,4 +1214,53 @@ func withoutNumberScanner(files []gomodel.GeneratedFile) []gomodel.GeneratedFile
 		}
 	}
 	return kept
+}
+
+func TestAlignFieldsOrdersTheParamsRowAndEmbedStructs(t *testing.T) {
+	t.Parallel()
+
+	column := func(name string, category sqlmodel.SQLTypeCategory, embedTable string) sqlmodel.OutputColumn {
+		return sqlmodel.OutputColumn{Name: name, SQLType: sqlmodel.SQLType{Category: category}, IsEmbedded: embedTable != "", EmbedTable: embedTable, SourceTable: embedTable}
+	}
+	request := testRequest("db", []*sqlmodel.AnalysedQuery{{
+		Name: "FindOrder", Command: sqlmodel.QueryCommandOne, Filename: "orders.sql",
+		SQL: "SELECT o.paid, o.note, u.active, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE o.paid = ? AND o.note = ?",
+		Parameters: []sqlmodel.QueryParameter{
+			{Name: "paid", Number: 1, SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryBoolean}, Kind: sqlmodel.ParameterDirectiveParam},
+			{Name: "note", Number: 2, SQLType: sqlmodel.SQLType{Category: sqlmodel.TypeCategoryText}, Kind: sqlmodel.ParameterDirectiveParam},
+		},
+		OutputColumns: []sqlmodel.OutputColumn{
+			column("paid", sqlmodel.TypeCategoryBoolean, ""), column("note", sqlmodel.TypeCategoryText, ""),
+			column("active", sqlmodel.TypeCategoryBoolean, "users"), column("name", sqlmodel.TypeCategoryText, "users"),
+		},
+	}}, defaultMappings())
+	request.Style.AlignFields = true
+	planned(request)
+	files, err := generate.Package(t.Context(), request, driverFor(New(), request).driver())
+	require.NoError(t, err)
+
+	fields := make(map[string][]string)
+	for _, file := range files {
+		parsed, parseError := parser.ParseFile(token.NewFileSet(), file.Name, file.Content, parser.AllErrors)
+		require.NoError(t, parseError)
+		for node := range ast.Preorder(parsed) {
+			declared, isType := node.(*ast.TypeSpec)
+			if !isType {
+				continue
+			}
+			structure, isStruct := declared.Type.(*ast.StructType)
+			if !isStruct {
+				continue
+			}
+			for _, field := range structure.Fields.List {
+				for _, name := range field.Names {
+					fields[declared.Name.Name] = append(fields[declared.Name.Name], name.Name)
+				}
+			}
+		}
+	}
+	require.Equal(t, []string{"Note", "Paid"}, fields["FindOrderParams"])
+	require.Equal(t, []string{"Name", "Active"}, fields["FindOrderUsers"])
+	require.Len(t, fields["FindOrderRow"], 3)
+	require.Equal(t, "Paid", fields["FindOrderRow"][2], "the smallest field comes last")
 }

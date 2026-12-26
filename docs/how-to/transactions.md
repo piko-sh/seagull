@@ -25,7 +25,7 @@ func transfer(ctx context.Context, database *sql.DB, queries *store.Queries, fro
 }
 ```
 
-`RunInTx` begins the transaction and commits when the callback returns nil, so if the debit fails, it rolls back the credit too. Check the returned error, which can also report a failure to begin or commit the transaction.
+`RunInTx` begins the transaction and commits when the callback returns nil, so if the debit fails, it rolls back the credit too. Check the returned error, which can also report a failure to begin, commit or roll back the transaction. The [generated Go reference](../reference/generated-go.md) describes how a failed rollback is reported.
 
 Every operation in the callback must use `inTransaction`, because a call on the original `queries` still uses the original connection and falls outside this transaction.
 

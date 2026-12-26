@@ -20,11 +20,14 @@ package databasesql
 
 import (
 	"go/ast"
+	"slices"
 
+	"seagull.sh/seagull/internal/bindorder"
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/emit/emitkit"
 	"seagull.sh/seagull/internal/emit/internal/multirow"
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/sqllex"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -40,6 +43,10 @@ const (
 	// insert, as batchesThroughClickHouse says.
 	bulkLeadClickHouseBatch
 )
+
+// statementFunctions lists the functions that report on the statement before the one that
+// calls them.
+var statementFunctions = []string{"CHANGES", "TOTAL_CHANGES", "LAST_INSERT_ROWID", "LAST_INSERT_ID", "ROW_COUNT", "FOUND_ROWS"}
 
 // bulkLead is how a driver sends every row of a batch at once when the method owns its
 // connection, before the multi-row INSERT statements a method falls back to.
@@ -87,13 +94,15 @@ func (s *sqlDriver) bulk() gogen.BulkStrategy {
 }
 
 // bulkRows reads a query's VALUES row for a bulk path. Queries with clauses after VALUES
-// run once per row to preserve upsert behaviour when keys repeat.
+// run once per row to preserve upsert behaviour when keys repeat, unless the engine
+// applies the rows of one statement in turn.
 //
 // Takes query (*gogen.Query) which is the query being generated.
 //
 // Returns bulkRows which holds the spec, the row and the chunk.
 // Returns error when the query's VALUES row cannot be repeated.
 func (s *sqlDriver) bulkRows(query *gogen.Query) (bulkRows, error) {
+	perRow := s.runsEachRow(query)
 	spec := &multirow.Spec{
 		Bind: func(access ast.Expr, parameter *sqlmodel.QueryParameter, name ast.Expr) ast.Expr {
 			return query.Bind(query.Binding(parameter, gogen.BindValue), access, name)
@@ -102,7 +111,9 @@ func (s *sqlDriver) bulkRows(query *gogen.Query) (bulkRows, error) {
 		Vocabulary: s.vocabulary,
 		Connection: sqlConnection,
 		Limit:      batchLimit(s.dialect, s.profile),
-		PerRow:     query.Analysed.Command == sqlmodel.QueryCommandBatch && emitkit.ClausesAfterValues(query.Analysed, &s.dialect.Lexical),
+		Counted:    bindorder.CountsPlaceholders(s.dialect, query.Renderer.Form),
+		Static:     s.profile.upsertsRowByRow && !perRow,
+		PerRow:     perRow,
 		Lead:       nil,
 	}
 	row, err := emitkit.RowTemplateWrapped(query.Analysed, query.Renderer, query.ParameterWraps)
@@ -110,6 +121,46 @@ func (s *sqlDriver) bulkRows(query *gogen.Query) (bulkRows, error) {
 		return bulkRows{}, err
 	}
 	return bulkRows{spec: spec, row: row, chunk: chunkRows(spec.Limit, len(row.Arguments))}, nil
+}
+
+// runsEachRow reports whether a batch runs one statement for each row.
+//
+// A clause after the VALUES row, such as an upsert, may meet one key twice in a batch. It
+// can share a statement only when the engine applies the rows in turn. An expression that
+// reads a table or the outcome of the statement before it sees another state when the
+// rows share a statement, so it keeps a statement for each row too.
+//
+// Takes query (*gogen.Query) which is the query being generated.
+//
+// Returns bool which is true when each row needs its own statement.
+func (s *sqlDriver) runsEachRow(query *gogen.Query) bool {
+	rules := &s.dialect.Lexical
+	if query.Analysed.Command != sqlmodel.QueryCommandBatch || !emitkit.ClausesAfterValues(query.Analysed, rules) {
+		return false
+	}
+	return !s.profile.upsertsRowByRow || readsBetweenRows(sqllex.SignificantTokens(*rules, query.Analysed.SQL))
+}
+
+// readsBetweenRows reports whether a statement holds an expression whose value depends on
+// what earlier statements wrote. That is a subquery, a table named as the list of an IN,
+// or a call without arguments of a function in statementFunctions.
+//
+// Takes tokens ([]sqllex.Token) which are the statement's significant tokens.
+//
+// Returns bool which is true when it holds one.
+func readsBetweenRows(tokens []sqllex.Token) bool {
+	follows := func(index int, raw string) bool { return index < len(tokens) && tokens[index].Raw == raw }
+	for index, token := range tokens {
+		switch {
+		case token.IsWord("SELECT"), token.IsWord("TABLE"):
+			return true
+		case token.IsWord("IN") && !follows(index+1, "("):
+			return true
+		case follows(index+1, "(") && follows(index+2, ")") && slices.ContainsFunc(statementFunctions, token.IsWord):
+			return true
+		}
+	}
+	return false
 }
 
 // duckDBTarget returns the table and columns a plain INSERT appends to through DuckDB's

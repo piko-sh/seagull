@@ -1,0 +1,7 @@
+CREATE TABLE files (
+    ready BOOLEAN NOT NULL,
+    id INTEGER PRIMARY KEY,
+    done BOOLEAN NOT NULL,
+    name TEXT NOT NULL UNIQUE ON CONFLICT ROLLBACK,
+    content BLOB
+);

@@ -71,8 +71,14 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "agency",
-        "Nullable": true,
         "Number": 2,
+        "Origin": {
+          "Column": "agency",
+          "Table": {
+            "Name": "contractors",
+            "Schema": "main"
+          }
+        },
         "SQLType": {
           "Category": "text",
           "EngineName": "text"

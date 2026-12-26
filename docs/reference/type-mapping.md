@@ -418,6 +418,22 @@ construct a value. A `Null` scans and binds on every emitter, and its JSON form 
 value or `null`. With `go.json_tags.omitempty`, a `Null` field uses `omitzero` so that
 NULL values are left out.
 
+A parameter assigned to a nullable column is nullable. One compared with a nullable column
+by an operator NULL never satisfies, such as `=`, `<`, `IN` or `BETWEEN`, is not, since a
+NULL there would match no row. Every use of the parameter counts, so it is nullable when the
+query also tests it with `IS NULL`, assigns it to a nullable column, or compares it with a
+nullable column by an operator that takes NULL as a value, such as `IS NOT DISTINCT FROM`, or
+`<=>` on MySQL, MariaDB and ClickHouse. Where a NULL has a meaning Seagull cannot see, such as
+in `COALESCE` or in a comparison returned as a column, state it with `nullable: true` in an
+[`sgl.param` directive](directives.md#sglparamname-type-nullable-default), which overrides
+what Seagull infers.
+
+A binary value stays a plain `[]byte`, which is nil for NULL. Some drivers, such as
+modernc.org/sqlite, return nil for an empty value too. To tell the two apart, add
+`go_type: "database/sql.Null[[]byte]", nullable: false` in a
+[`sgl.column` directive](directives.md#type-override-sglcolumn). Its `Valid` is false only for
+NULL.
+
 Some nullable values use pointers instead of `Null`. Nullable elements and map values stay
 pointers, as in `[]*int32`, and so do an outer-joined embed, nullable structs, composites,
 maps, arrays and network addresses, as well as nullable fields in generated struct types.

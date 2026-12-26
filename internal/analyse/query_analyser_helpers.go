@@ -138,6 +138,7 @@ func (a *QueryAnalyser) assembleQuery(input *assembleQueryInput) (*sqlmodel.Anal
 		ReadsResultRows:       false,
 		ReadOnly:              readOnly,
 		Optional:              input.directives.Optional,
+		Complete:              input.directives.Complete,
 		AllowedColumns:        nil,
 		GroupedProjection:     nil,
 		CountTemplate:         nil,

@@ -133,7 +133,7 @@ func (r *FunctionResolver) NamedArgumentType(name string, argumentName string) (
 		if slot < 0 {
 			continue
 		}
-		argumentType := candidate.Arguments[slot].Type
+		argumentType := placeholderArgumentType(candidate, slot)
 		if resolved != nil && !functionArgumentTypesEqual(*resolved, argumentType) {
 			return sqlmodel.SQLType{}, false
 		}
@@ -335,7 +335,7 @@ func (r *FunctionResolver) argumentTypeAmong(name string, ordinal, arity int) (s
 		if !ok {
 			continue
 		}
-		argumentType := candidate.Arguments[slot].Type
+		argumentType := placeholderArgumentType(candidate, slot)
 		if len(applicable) > 0 && !functionArgumentTypesEqual(applicable[0], argumentType) {
 			agreed = false
 		}
@@ -355,6 +355,21 @@ func (r *FunctionResolver) argumentTypeAmong(name string, ordinal, arity int) (s
 		return sqlmodel.SQLType{}, false
 	}
 	return chooser.UntypedArgumentType(applicable)
+}
+
+// placeholderArgumentType returns the type a placeholder passed as an argument takes.
+// That is the declared type, or the type the function's body reads the argument as when
+// it declares none.
+//
+// Takes function (*sqlmodel.Function) which is the function.
+// Takes slot (int) which is the argument's position among the declared ones.
+//
+// Returns sqlmodel.SQLType which is the type.
+func placeholderArgumentType(function *sqlmodel.Function, slot int) sqlmodel.SQLType {
+	if function.Arguments[slot].DeclaresNoType() && slot < len(function.ArgumentReadings) {
+		return function.ArgumentReadings[slot].Type
+	}
+	return function.Arguments[slot].Type
 }
 
 // argumentNameAmong returns the name every applicable overload of a function gives an
@@ -652,6 +667,52 @@ func (r *FunctionResolver) reaches(candidate functionCandidate, schema string) b
 	default:
 		return r.catalogue.Key(candidate.schema) == r.catalogue.Key(schema)
 	}
+}
+
+// misnamedArgument reports the first argument a call passes by a name that no reachable
+// overload has, or by a name an earlier argument has taken. It checks created functions
+// only, as a dialect need not declare every option of its built-ins.
+//
+// Takes name (string) which is the function name, optionally "schema.name".
+// Takes arguments ([]ast.Expression) which are the call's arguments.
+//
+// Returns *Error which is the unknown-function error, or nil.
+func (r *FunctionResolver) misnamedArgument(name string, arguments []ast.Expression) *Error {
+	schema, bareName := splitFunctionName(name)
+	if !slices.ContainsFunc(arguments, isNamedArgument) ||
+		slices.ContainsFunc(r.functions[strings.ToLower(bareName)], func(candidate functionCandidate) bool { return candidate.builtin }) {
+		return nil
+	}
+	candidates := r.visibleCandidates(bareName, schema)
+	if len(candidates) == 0 {
+		return nil
+	}
+	taken := make(map[string]struct{}, len(arguments))
+	for _, argument := range arguments {
+		named, isNamed := argument.(*ast.NamedArgumentExpression)
+		if !isNamed || named == nil {
+			continue
+		}
+		if !slices.ContainsFunc(candidates, func(candidate *sqlmodel.Function) bool { return namedArgumentSlot(candidate, named.Name) >= 0 }) {
+			return newError(diag.CodeUnknownFunction, "function %q has no argument named %q", name, named.Name).withSeverity(diag.SeverityError)
+		}
+		key := strings.ToLower(named.Name)
+		if _, repeated := taken[key]; repeated {
+			return newError(diag.CodeUnknownFunction, "the call of function %q passes argument %q twice", name, named.Name).withSeverity(diag.SeverityError)
+		}
+		taken[key] = struct{}{}
+	}
+	return nil
+}
+
+// isNamedArgument reports whether an argument is passed by name.
+//
+// Takes argument (ast.Expression) which is the argument.
+//
+// Returns bool which is true for name => value.
+func isNamedArgument(argument ast.Expression) bool {
+	named, isNamed := argument.(*ast.NamedArgumentExpression)
+	return isNamed && named != nil
 }
 
 // namedArgumentAcceptsNull reports whether every reachable overload with a parameter of a
@@ -1367,10 +1428,14 @@ func sharesResultType(signature *sqlmodel.Function, slot int) bool {
 // Takes slot (int) which is the declared argument index.
 //
 // Returns bool which is true when NULL there is a value rather than an absent one. An
-// argument declared NotNull never takes NULL.
+// argument declared NotNull never takes NULL, and one the function's body tests for NULL
+// does.
 func argumentAcceptsNull(signature *sqlmodel.Function, slot int) bool {
 	if slot >= 0 && slot < len(signature.Arguments) && signature.Arguments[slot].NotNull {
 		return false
+	}
+	if slot >= 0 && slot < len(signature.ArgumentReadings) && signature.ArgumentReadings[slot].Nullable {
+		return true
 	}
 	switch signature.NullableBehaviour {
 	case sqlmodel.FunctionNullableNeverNull:

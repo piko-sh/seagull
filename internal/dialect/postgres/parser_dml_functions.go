@@ -138,11 +138,14 @@ func (p *parser) parseFunctionArguments() ([]ast.Expression, map[int]int) {
 		if p.IsKeyword(keywordORDER, keywordLIMIT) {
 			break
 		}
+		start := p.Current()
 		argumentName := p.parseArgumentName()
 		referenceCountBefore := len(p.parameterReferences)
 		argument := p.parseExpression()
 		if argumentName != "" {
 			argument = &ast.NamedArgumentExpression{Name: argumentName, Value: argument}
+		} else if dialectkit.FollowsNamedArgument(arguments) {
+			_ = p.recordSyntaxError(dialectkit.NewParseError(start, dialectkit.PositionalAfterNamedMessage))
 		}
 		arguments = append(arguments, argument)
 		for index := referenceCountBefore; index < len(p.parameterReferences); index++ {

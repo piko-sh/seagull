@@ -145,6 +145,13 @@ type Preset struct {
 	// Model reuse is off by default. Explicit `model:` or `row:` headers take precedence.
 	ReuseModels bool
 
+	// AlignFields orders the fields of generated structs so that they usually take less
+	// memory, rather than as the SQL orders its columns.
+	//
+	// It is off by default, since it changes the order encoding/json writes the fields in
+	// and breaks code that builds a struct without field names.
+	AlignFields bool
+
 	// ModernIdioms enables iter.Seq2 streams and blank lines between top-level declarations
 	// by default.
 	ModernIdioms bool
@@ -235,6 +242,7 @@ func Default() Preset {
 		NullablePointers:  false,
 		DocComments:       false,
 		ReuseModels:       false,
+		AlignFields:       false,
 		ModernIdioms:      true,
 		WrapErrors:        false,
 		Directives:        Directives{Canonical: prefixes.Canonical, Aliases: prefixes.Aliases, Foreign: prefixes.Foreign, RequireCanonical: false},

@@ -320,6 +320,12 @@
         "Kind": "none",
         "Name": "items",
         "Number": 1,
+        "Origin": {
+          "Column": "items",
+          "Table": {
+            "Name": "invoices"
+          }
+        },
         "SQLType": {
           "Category": "integer",
           "EngineName": "int",

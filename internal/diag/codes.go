@@ -109,6 +109,8 @@ var codeTable = []CodeInfo{
 			"from a database extension can be declared under `custom_functions` in the configuration (or with " +
 			"`WithCustomFunctions` when embedding the library), giving its argument types, return type and " +
 			"null behaviour.\n\n" +
+			"A call that passes an argument by a name the created function does not have, or passes one twice, is " +
+			"reported with this code as an error.\n\n" +
 			"An operator the engine has only through an extension no migration creates, such as PostgreSQL's " +
 			"pg_trgm similarity operator `%` between texts, or one the engine lacks between the operands' types, " +
 			"is reported with this code too. Add `CREATE EXTENSION IF NOT EXISTS pg_trgm` to a migration, or " +
@@ -683,6 +685,8 @@ var codeTable = []CodeInfo{
 			"there as a configuration error before it generates). A problem with a query is reported at the query, " +
 			"and one with an option against the package. The message names the emitter's reason. `sgl vet` reports " +
 			"it as `sgl generate` does.\n\n" +
+			"`complete: true` on a batch is refused where the number of rows written proves nothing, as for a MySQL " +
+			"upsert or a statement with RETURNING.\n\n" +
 			"A dialect may also refuse a column whose value no driver it runs on can " +
 			"read, such as a DuckDB STRUCT built by ROW(a, b), whose fields have no names; the error points at the " +
 			"select-list item.\n\n" +
@@ -989,5 +993,14 @@ var codeTable = []CodeInfo{
 			"compares column names or enum values in order. It keeps the live definition and still marks " +
 			"the object external.\n\n" +
 			"Update the external declaration to match the live schema.",
+	},
+	{
+		Code:     CodeCompleteNonBatchCommand,
+		Title:    "Complete batch requested where it does not apply",
+		Severity: SeverityError,
+		Explanation: "`complete: true` is set on a query whose command is not `batch`. It makes a batch return an error " +
+			"when the database wrote a different number of rows from the number it was given, so it has no meaning " +
+			"on any other command.\n\n" +
+			"Remove `complete`, or make the query a `batch` query. An `execrows` query returns the number of rows.",
 	},
 }

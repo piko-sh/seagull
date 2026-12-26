@@ -19,6 +19,7 @@
 package check
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -489,6 +490,26 @@ func TestCommandOutputPassReadsTheConflictActionNotCommentsOrStrings(t *testing.
 			}
 
 			require.Equal(t, testCase.wantWarning, found)
+		})
+	}
+}
+
+func TestCommandOutputPassReportsCompleteOutsideABatch(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []sqlmodel.QueryCommand{sqlmodel.QueryCommandBatch, sqlmodel.QueryCommandExec, sqlmodel.QueryCommandCopyFrom} {
+		t.Run(string(command), func(t *testing.T) {
+			t.Parallel()
+
+			subject := &DiagnosticContext{
+				Filename:    "test.sql",
+				Query:       &sqlmodel.AnalysedQuery{Name: "AddItems", Command: command, Complete: true, Line: 3},
+				RawAnalysis: &ast.RawQueryAnalysis{},
+			}
+			reported := slices.ContainsFunc((&commandOutputPass{}).Analyse(t.Context(), subject), func(diagnostic diag.SourceError) bool {
+				return diagnostic.Code == diag.CodeCompleteNonBatchCommand
+			})
+			require.Equal(t, command != sqlmodel.QueryCommandBatch, reported)
 		})
 	}
 }

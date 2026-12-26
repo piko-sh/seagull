@@ -65,8 +65,8 @@ func TestPresetReproducesPikosOptions(t *testing.T) {
 			Nullable: app.GoType{Composite: nil, Package: "", Name: "*string"},
 		}},
 		{name: "every style option Piko predates is off",
-			actual:   []bool{chosen.EmptySlices, chosen.DocComments, chosen.ReuseModels, chosen.ModernIdioms, chosen.WrapErrors},
-			expected: []bool{false, false, false, false, false}},
+			actual:   []bool{chosen.EmptySlices, chosen.DocComments, chosen.ReuseModels, chosen.AlignFields, chosen.ModernIdioms, chosen.WrapErrors},
+			expected: []bool{false, false, false, false, false, false}},
 		{name: "elements are not null and stars are kept", actual: []bool{chosen.NonNullElements, chosen.KeepStars}, expected: []bool{true, true}},
 	}
 	for _, testCase := range testCases {

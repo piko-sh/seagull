@@ -366,13 +366,17 @@ func checkBatchRejectsParametersOutsideValues(ctx context.Context, current *subj
 }
 
 // checkBatchUpsertsSendEachRowAlone checks that a batch upsert sends each item in a
-// separate statement. This preserves per-row behaviour for repeated keys, since engines
-// can reject a multi-row statement that updates the same row twice.
+// separate statement.
+//
+// This preserves per-row behaviour for repeated keys, since engines can reject a
+// multi-row statement that updates the same row twice. For a dialect that
+// Suite.UpsertsInOrder names, it checks only that the rows are bound in their order.
 //
 // Takes current (*subject) which is the dialect under test.
 //
 // Returns knownfailure.Outcome which holds the problems.
 func checkBatchUpsertsSendEachRowAlone(ctx context.Context, current *subject) knownfailure.Outcome {
+	inOrder := current.suite != nil && slices.Contains(current.suite.UpsertsInOrder, current.info.Name)
 	result := current.generation(ctx, caseBatchUpsert)
 	if result.unusable != "" {
 		return knownfailure.NotApplicable(casePrefix + caseBatchUpsert + checkDetailSeparator + result.unusable)
@@ -380,7 +384,7 @@ func checkBatchUpsertsSendEachRowAlone(ctx context.Context, current *subject) kn
 	binding := current.bindingVisit()
 	return current.overCalls(ctx, []string{caseBatchUpsert}, nil, func(caseName string, call *laneCall) []string {
 		problems := binding(caseName, call)
-		if call.outcome == nil {
+		if call.outcome == nil || inOrder {
 			return problems
 		}
 		for _, statement := range call.outcome.Statements {

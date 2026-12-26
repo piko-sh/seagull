@@ -18,6 +18,7 @@ SELECT id, recipient, status FROM parcels WHERE status IN (?) ORDER BY id;
 SELECT id, recipient, status, weight_grams FROM parcels
 
 no file of the acme generation mentions sgl; its helpers are
+  ErrAcmePreparedClosed
   ErrAcmeTooManyBindVariables
   ErrAcmeUnknownColumn
   ErrAcmeUnknownDirection
@@ -30,6 +31,7 @@ no file of the acme generation mentions sgl; its helpers are
   acmeArrayExclusionBefore
   acmeArrayMembershipAfter
   acmeArrayMembershipBefore
+  acmeBoundStatement
   acmeBoxSlice
   acmeBulkBlockSize
   acmeBulkColumn
@@ -52,7 +54,10 @@ no file of the acme generation mentions sgl; its helpers are
   acmeEmptyMembership
   acmeEndedWith
   acmeExpandAt
+  acmeExpandCounted
   acmeExtractColumnRoot
+  acmeFailedContext
+  acmeFailedRow
   acmeFilterCount
   acmeFilterSize
   acmeIntDigits
@@ -69,6 +74,7 @@ no file of the acme generation mentions sgl; its helpers are
   acmeMaxBindVariables
   acmeMaxColumnExpressionLength
   acmeMultiValueLen
+  acmeNameStatements
   acmeNewOrder
   acmeNewPredicate
   acmeNormaliseDirection
@@ -100,6 +106,8 @@ no file of the acme generation mentions sgl; its helpers are
   acmeSplitCast
   acmeStatement
   acmeStatementClosed
+  acmeStatementForeign
+  acmeStatementNames
   acmeStaticQuery
   acmeUnboundedLimit
   acmeWarmTimeout

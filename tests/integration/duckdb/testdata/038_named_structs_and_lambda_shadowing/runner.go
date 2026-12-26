@@ -68,7 +68,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("HighScoringBoats: %w", err)
 	}
-	scoredAbove, err := queries.BoatsScoredAbove(ctx, db.BoatsScoredAboveParams{P1: int32(6), Score: db.NullOf(high)})
+	scoredAbove, err := queries.BoatsScoredAbove(ctx, db.BoatsScoredAboveParams{P1: int32(6), Score: high})
 	if err != nil {
 		return fmt.Errorf("BoatsScoredAbove: %w", err)
 	}

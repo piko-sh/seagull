@@ -107,7 +107,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "slug",
-        "Nullable": true,
         "Number": 1,
         "Origin": {
           "Column": "slug",

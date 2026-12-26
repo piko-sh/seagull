@@ -175,6 +175,11 @@ type Placeholders struct {
 	// Sigils lists the forms a query, or the anchor of a directive line, may write a
 	// parameter in.
 	Sigils []PlaceholderSigil
+
+	// CountsBare reports that the engine gives a numbered placeholder written without its
+	// number the one after the largest number written before it, so ? after ?5 is the sixth
+	// argument.
+	CountsBare bool
 }
 
 // BoundName returns the parameter's name after NamePrefix, the name the generated code

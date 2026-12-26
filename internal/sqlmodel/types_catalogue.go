@@ -86,6 +86,15 @@ type FunctionArgument struct {
 	NotNull bool
 }
 
+// ArgumentReading is how a function's body reads an argument declared without a type.
+type ArgumentReading struct {
+	// Type is the type the body reads the argument as, or the unknown type.
+	Type SQLType
+
+	// Nullable reports whether NULL means something to the body, as in x IS NULL.
+	Nullable bool
+}
+
 // FunctionNullableBehaviour describes how a function handles NULL inputs.
 type FunctionNullableBehaviour uint8
 
@@ -554,6 +563,14 @@ type Column struct {
 	WriteOnly bool
 }
 
+// DeclaresNoType reports whether the function names no type for the argument, as a DuckDB
+// macro may.
+//
+// Returns bool which is true for the unknown type without a name.
+func (argument *FunctionArgument) DeclaresNoType() bool {
+	return argument.Type.Category == TypeCategoryUnknown && argument.Type.EngineName == ""
+}
+
 // NewColumn returns a column of the given name, type, and nullability, with every other
 // attribute unset.
 //
@@ -620,6 +637,13 @@ type Function struct {
 
 	// Arguments describes the function's parameters.
 	Arguments []FunctionArgument
+
+	// ArgumentReadings holds, for each of Arguments, how the function's body reads it when
+	// it declares no type, and the unknown type otherwise.
+	//
+	// It types a placeholder passed there and never decides which overload a call takes. It
+	// is empty when the body types no argument.
+	ArgumentReadings []ArgumentReading `json:",omitempty" analysis:"optional"`
 
 	// Origin records which migration introduced the function.
 	Origin MigrationOrigin

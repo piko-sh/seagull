@@ -46,6 +46,10 @@ const (
 	// generated method returns with a label.
 	SuffixWrapError = "WrapError"
 
+	// SuffixCompleteBatch is the helper-prefix suffix of the helper that compares the rows a
+	// batch wrote with the rows it was given.
+	SuffixCompleteBatch = "CompleteBatch"
+
 	// SuffixWrapResult is the helper-prefix suffix of the helper that wraps the error a call
 	// returns beside a value with a label.
 	SuffixWrapResult = "WrapResult"
@@ -183,6 +187,17 @@ func (v Vocabulary) WrapsErrors() bool {
 // Returns ast.Expr which is the call.
 func (v Vocabulary) WrapError(label ast.Expr, failure ast.Expr) ast.Expr {
 	return goastutil.CallExpr(goastutil.CachedIdent(v.Helper(SuffixWrapError)), label, failure)
+}
+
+// CompleteBatch returns the call that compares the rows a batch wrote with the rows it
+// was given, as `sglCompleteBatch(rows, len(params))`, where rows counts those written.
+//
+// Takes given (string) which names the slice of rows.
+//
+// Returns ast.Expr which is the call, whose error is nil when they agree.
+func (v Vocabulary) CompleteBatch(given string) ast.Expr {
+	return goastutil.CallExpr(goastutil.CachedIdent(v.Helper(SuffixCompleteBatch)), goastutil.CachedIdent(goast.IdentRows),
+		goastutil.CallExpr(goastutil.CachedIdent("len"), goastutil.CachedIdent(given)))
 }
 
 // DocComments reports whether rendered helper sources keep the comments that document

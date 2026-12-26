@@ -4,6 +4,8 @@ package store
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -27,15 +29,24 @@ func New(db DBTX) *Queries {
 }
 
 func (queries *Queries) WithTx(tx pgx.Tx) *Queries {
+	if tx == nil {
+		panic("sgl: WithTx needs a transaction")
+	}
 	return &Queries{db: tx}
 }
 
-func (queries *Queries) RunInTx(ctx context.Context, pool DBTX, fn func(*Queries) error) error {
+func (queries *Queries) RunInTx(ctx context.Context, pool DBTX, fn func(*Queries) error) (err error) {
 	transaction, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer transaction.Rollback(ctx)
+	defer func() {
+		rollbackCtx, cancel := context.WithTimeoutCause(context.WithoutCancel(ctx), 5*time.Second, errors.New("sgl: rolling back the transaction took too long"))
+		defer cancel()
+		if rollbackErr := transaction.Rollback(rollbackCtx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) && ctx.Err() == nil {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
 	if err = fn(queries.WithTx(transaction)); err != nil {
 		return err
 	}

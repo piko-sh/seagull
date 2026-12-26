@@ -163,10 +163,11 @@ SELECT id, customer FROM orders WHERE customer = :customer AND title = :title;
 				require.Len(t, parameters, 2)
 				require.Equal(t, expectedNames[variant][0], parameters[0].Name)
 				require.Equal(t, 1, parameters[0].Number)
-				require.False(t, parameters[0].Nullable)
+				require.Equal(t, "customer", parameters[0].Origin.Column)
 				require.Equal(t, expectedNames[variant][1], parameters[1].Name)
 				require.Equal(t, 2, parameters[1].Number)
-				require.True(t, parameters[1].Nullable)
+				require.Equal(t, "title", parameters[1].Origin.Column)
+				require.False(t, parameters[1].Nullable, "a NULL compared with = matches no row")
 			})
 		}
 	}

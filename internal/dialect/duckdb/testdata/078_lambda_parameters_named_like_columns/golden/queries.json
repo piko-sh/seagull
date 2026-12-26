@@ -40,7 +40,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "score",
-        "Nullable": true,
         "Number": 2,
         "Origin": {
           "Column": "score",

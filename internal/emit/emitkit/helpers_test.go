@@ -39,8 +39,9 @@ var (
 		Execution: dollarNumbered,
 	}
 	sqlitePlaceholders = dialect.Placeholders{
-		Sigils:    []dialect.PlaceholderSigil{{Prefix: "?", Kind: dialect.PlaceholderNumbered}, {Prefix: ":", Kind: dialect.PlaceholderNamed}},
-		Execution: dialect.PlaceholderSigil{Prefix: "?", Kind: dialect.PlaceholderNumbered},
+		Sigils:     []dialect.PlaceholderSigil{{Prefix: "?", Kind: dialect.PlaceholderNumbered}, {Prefix: ":", Kind: dialect.PlaceholderNamed}},
+		Execution:  dialect.PlaceholderSigil{Prefix: "?", Kind: dialect.PlaceholderNumbered},
+		CountsBare: true,
 	}
 	mysqlPlaceholders = dialect.Placeholders{
 		Sigils:    []dialect.PlaceholderSigil{{Prefix: "?", Kind: dialect.PlaceholderAnonymous}, {Prefix: ":", Kind: dialect.PlaceholderNamed}},

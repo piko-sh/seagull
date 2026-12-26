@@ -249,6 +249,7 @@ func (p *project) view() *ConfigView {
 		EmptySlices:        settings.EmptySlices,
 		DocComments:        settings.DocComments,
 		ReuseModels:        settings.ReuseModels,
+		AlignFields:        settings.AlignFields,
 		WrapErrors:         settings.WrapErrors,
 	}
 }

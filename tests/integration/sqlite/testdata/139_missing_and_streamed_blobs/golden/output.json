@@ -1,0 +1,17 @@
+{
+  "nulls": [
+    "0102",
+    "",
+    "missing"
+  ],
+  "pointers": [
+    "0102",
+    "",
+    "missing"
+  ],
+  "streamed": [
+    "1 \"full\" true 0102",
+    "2 \"\" false ",
+    "3 \"missing\" true "
+  ]
+}

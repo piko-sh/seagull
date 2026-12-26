@@ -33,6 +33,9 @@ import (
 var (
 	// ErrNoRows is the error a row with no result reports when scanned.
 	ErrNoRows = errors.New("no rows in result set")
+
+	// ErrTxClosed is the error a transaction reports once it has ended.
+	ErrTxClosed = errors.New("tx is closed")
 )
 
 // Identifier is a table's name, its parts in order, such as schema and table.

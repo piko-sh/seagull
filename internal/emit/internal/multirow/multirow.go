@@ -26,6 +26,7 @@ import (
 	"go/token"
 	"slices"
 	"strconv"
+	"strings"
 
 	"piko.sh/goastutil"
 
@@ -73,6 +74,12 @@ const (
 	// row's named arguments.
 	identRowNumber = "row"
 
+	// identResult is the local holding a statement's result.
+	identResult = "result"
+
+	// identAffected is the local holding the rows a statement wrote.
+	identAffected = "affected"
+
 	// rowSeparatorText separates the rows of a multi-row VALUES.
 	rowSeparatorText = ", "
 
@@ -116,6 +123,14 @@ type Spec struct {
 	// Limit is the most arguments one statement binds.
 	Limit int
 
+	// Counted writes the placeholders without numbers when every row takes its arguments in
+	// order and none twice, as bindorder.CountsPlaceholders allows.
+	Counted bool
+
+	// Static runs a single row with the query's own SQL when that binds the row alike, so
+	// the method builds no text for it.
+	Static bool
+
 	// PerRow sends each row in a statement of its own rather than many rows in one, for a
 	// statement whose clause after its VALUES row acts on the rows of the statement, such as
 	// an upsert that may meet one key twice in a batch.
@@ -135,6 +150,9 @@ type batchStatement struct {
 
 	// rowsPerStatement is how many rows one statement carries.
 	rowsPerStatement int
+
+	// static reports that the query's own SQL binds a single row.
+	static bool
 }
 
 // Method builds a batch or copyfrom method using multi-row INSERT statements, or one
@@ -164,8 +182,11 @@ func Method(query *gogen.Query, spec *Spec) (*ast.FuncDecl, error) {
 	if spec.Lead != nil {
 		body = append(body, spec.Lead())
 	}
+	if query.Analysed.Complete {
+		body = append(body, goastutil.VarDecl(goast.IdentRows, goastutil.CachedIdent("int64")))
+	}
 	body = append(body, chunks...)
-	body = append(body, goastutil.ReturnStmt(goastutil.CachedIdent(goast.IdentNil)))
+	body = append(body, goastutil.ReturnStmt(batchOutcome(query, spec)))
 	return &ast.FuncDecl{
 		Recv: methods.Receiver(),
 		Name: goastutil.CachedIdent(query.Naming.Method),
@@ -178,6 +199,20 @@ func Method(query *gogen.Query, spec *Spec) (*ast.FuncDecl, error) {
 		},
 		Body: goastutil.BlockStmt(body...),
 	}, nil
+}
+
+// batchOutcome returns what a batch method returns once every statement has run. That is
+// nil, or the check that the statements wrote every row when the query asks for it.
+//
+// Takes query (*gogen.Query) which is the query being generated.
+// Takes spec (*Spec) which holds the vocabulary.
+//
+// Returns ast.Expr which is the result.
+func batchOutcome(query *gogen.Query, spec *Spec) ast.Expr {
+	if !query.Analysed.Complete {
+		return goastutil.CachedIdent(goast.IdentNil)
+	}
+	return spec.Vocabulary.CompleteBatch(query.Naming.ParamsArgument)
 }
 
 // Chunks builds the loop for a driver that queues each statement and consumes its results
@@ -198,8 +233,8 @@ func Chunks(query *gogen.Query, spec *Spec, prepare func(ast.Expr, ast.Expr) []a
 	if err != nil {
 		return nil, 0, err
 	}
-	loop := chunkLoop(statement, prepare, func(_ *batchStatement) ast.Stmt {
-		return queue(goastutil.CachedIdent(goast.IdentQuery), goastutil.CachedIdent(goast.IdentArgs))
+	loop := chunkLoop(statement, prepare, func(_ *batchStatement) []ast.Stmt {
+		return []ast.Stmt{queue(goastutil.CachedIdent(goast.IdentQuery), goastutil.CachedIdent(goast.IdentArgs))}
 	})
 	return loop, statement.rowsPerStatement, nil
 }
@@ -224,7 +259,54 @@ func planStatement(query *gogen.Query, spec *Spec) (*batchStatement, error) {
 	if spec.PerRow {
 		rowsPerStatement = 1
 	}
-	return &batchStatement{spec: spec, query: query, row: row, rowsPerStatement: rowsPerStatement}, nil
+	statement := &batchStatement{spec: spec, query: query, row: row, rowsPerStatement: rowsPerStatement, static: false}
+	if spec.Static {
+		statement.static = firstRow(statement) == query.Rendered.SQL
+	}
+	if spec.Counted && inOrder(row.Slots, len(row.Arguments)) {
+		statement.row.Parts, statement.row.Slots = []string{strings.Join(row.Parts, "")}, nil
+	}
+	return statement, nil
+}
+
+// firstRow writes the statement of one row, with the numbers its placeholders take.
+//
+// Takes statement (*batchStatement) which holds the VALUES row.
+//
+// Returns string which is the SQL, or is empty for a named form.
+func firstRow(statement *batchStatement) string {
+	row, sql := statement.row, statement.query.Rendered.SQL
+	if row.Kind == dialect.PlaceholderNamed {
+		return ""
+	}
+	var text strings.Builder
+	text.WriteString(sql[:row.Values.Start])
+	for index, part := range row.Parts {
+		text.WriteString(part)
+		if index < len(row.Slots) {
+			text.WriteString(strconv.Itoa(row.Slots[index] + 1))
+		}
+	}
+	text.WriteString(sql[row.Values.End:])
+	return text.String()
+}
+
+// inOrder reports whether the places of a row take each argument once, in order.
+//
+// Takes slots ([]int) which holds the argument of each place.
+// Takes arguments (int) which is how many arguments the row binds.
+//
+// Returns bool which is true when they do.
+func inOrder(slots []int, arguments int) bool {
+	if len(slots) != arguments || arguments == 0 {
+		return false
+	}
+	for place, argument := range slots {
+		if place != argument {
+			return false
+		}
+	}
+	return true
 }
 
 // lengthOf builds a call to len on the named slice.
@@ -243,10 +325,10 @@ func lengthOf(name string) ast.Expr {
 // Takes statement (*batchStatement) which describes the statement.
 // Takes prepare (func(ast.Expr, ast.Expr) []ast.Stmt) which builds the statements that
 // prepare row arguments.
-// Takes send (func(*batchStatement) ast.Stmt) which submits the current chunk.
+// Takes send (func(*batchStatement) []ast.Stmt) which submits the current chunk.
 //
 // Returns []ast.Stmt which declares the statement text and runs the chunk loop.
-func chunkLoop(statement *batchStatement, prepare func(ast.Expr, ast.Expr) []ast.Stmt, send func(*batchStatement) ast.Stmt) []ast.Stmt {
+func chunkLoop(statement *batchStatement, prepare func(ast.Expr, ast.Expr) []ast.Stmt, send func(*batchStatement) []ast.Stmt) []ast.Stmt {
 	query := statement.query
 	parametersArgument := goastutil.CachedIdent(query.Naming.ParamsArgument)
 	step := goastutil.IntLit(statement.rowsPerStatement)
@@ -273,7 +355,8 @@ func chunkLoop(statement *batchStatement, prepare func(ast.Expr, ast.Expr) []ast
 	} else if len(statement.row.Arguments) > 0 {
 		body = append(body, bindRows(statement, prepare))
 	}
-	body = append(body, renderChunk(statement), send(statement))
+	body = append(body, renderChunk(statement))
+	body = append(body, send(statement)...)
 	loop := &ast.ForStmt{
 		Init: goastutil.DefineStmt(identOffset, goastutil.IntLit(0)),
 		Cond: &ast.BinaryExpr{X: goastutil.CachedIdent(identOffset), Op: token.LSS, Y: lengthOf(query.Naming.ParamsArgument)},
@@ -291,12 +374,13 @@ func chunkLoop(statement *batchStatement, prepare func(ast.Expr, ast.Expr) []ast
 //
 // without the blank result for a connection whose Exec returns only an error, and with
 // the error labelled with the method's name and the row the chunk starts at, the rows
-// before it already written, when the style asks for labelled errors.
+// before it already written, when the style asks for labelled errors. A query that asks
+// for a complete batch adds the rows each statement wrote to a count.
 //
 // Takes statement (*batchStatement) which describes the statement.
 //
-// Returns ast.Stmt which is the statement.
-func execute(statement *batchStatement) ast.Stmt {
+// Returns []ast.Stmt which holds the statements.
+func execute(statement *batchStatement) []ast.Stmt {
 	connection := &statement.spec.Connection
 	names := []string{goast.IdentErr}
 	if connection.ExecResult != nil {
@@ -320,11 +404,18 @@ func execute(statement *batchStatement) ast.Stmt {
 		}
 		failure = vocabulary.WrapError(label, failure)
 	}
-	return goastutil.IfStmt(
-		goastutil.DefineStmtMulti(names, call),
-		&ast.BinaryExpr{X: goastutil.CachedIdent(goast.IdentErr), Op: token.NEQ, Y: goastutil.CachedIdent(goast.IdentNil)},
-		goastutil.BlockStmt(goastutil.ReturnStmt(failure)),
-	)
+	failed := &ast.BinaryExpr{X: goastutil.CachedIdent(goast.IdentErr), Op: token.NEQ, Y: goastutil.CachedIdent(goast.IdentNil)}
+	stop := goastutil.BlockStmt(goastutil.ReturnStmt(failure))
+	if !statement.query.Analysed.Complete {
+		return []ast.Stmt{goastutil.IfStmt(goastutil.DefineStmtMulti(names, call), failed, stop)}
+	}
+	return []ast.Stmt{
+		goastutil.DefineStmtMulti([]string{identResult, goast.IdentErr}, call),
+		goastutil.IfStmt(nil, failed, stop),
+		goastutil.DefineStmtMulti([]string{identAffected, goast.IdentErr}, goastutil.CallExpr(goastutil.SelectorExpr(identResult, "RowsAffected"))),
+		goastutil.IfStmt(nil, failed, stop),
+		&ast.AssignStmt{Lhs: []ast.Expr{goastutil.CachedIdent(goast.IdentRows)}, Tok: token.ADD_ASSIGN, Rhs: []ast.Expr{goastutil.CachedIdent(identAffected)}},
+	}
 }
 
 // prepareValues reserves one SQL buffer for the whole statement, including its fixed
@@ -375,7 +466,15 @@ func renderChunk(statement *batchStatement) ast.Stmt {
 		build = append(build, writeValues(&ast.SliceExpr{X: goastutil.CachedIdent(query.Naming.SQLConstant), Low: goastutil.IntLit(statement.row.Values.End)}))
 	}
 	build = append(build, goastutil.AssignStmt(goastutil.CachedIdent(goast.IdentQuery), goastutil.CallExpr(goastutil.SelectorExpr(identValues, "String"))))
-	return goastutil.IfStmt(nil, needsText, goastutil.BlockStmt(build...))
+	rendered := goastutil.IfStmt(nil, needsText, goastutil.BlockStmt(build...))
+	if !statement.static {
+		return rendered
+	}
+	single := goastutil.IfStmt(nil,
+		&ast.BinaryExpr{X: lengthOf(identChunk), Op: token.EQL, Y: goastutil.IntLit(1)},
+		goastutil.BlockStmt(goastutil.AssignStmt(goastutil.CachedIdent(goast.IdentQuery), goastutil.CachedIdent(query.Naming.SQLConstant))))
+	single.Else = rendered
+	return single
 }
 
 // bindRows binds each row in input order, including any driver preparations.

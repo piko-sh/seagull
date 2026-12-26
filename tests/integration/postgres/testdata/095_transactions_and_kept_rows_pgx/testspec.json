@@ -1,0 +1,4 @@
+{
+  "description": "RunInTx through pgx: a cancelled context still rolls back and returns only the callback's error, a panic rolls back, and WithTx refuses a nil transaction; blobs of streamed rows stay as they were after the stream moves on.",
+  "emitter": "pgx"
+}

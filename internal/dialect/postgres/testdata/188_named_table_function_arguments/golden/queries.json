@@ -1,0 +1,96 @@
+[
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 1,
+    "Name": "ByArrow",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "latest"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "since",
+        "Number": 1,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      },
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "most",
+        "Number": 2,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByArrow, command: many)\nSELECT id FROM latest($1, most =\u003e $2);",
+    "Template": "SELECT ⟨c0:id⟩ FROM latest(⟨p0⟩, most =\u003e ⟨p1⟩);⟨arguments p0 p1⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 4,
+    "Name": "ByColonEquals",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Nullable": true,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int8",
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "latest"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "most",
+        "Number": 1,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "int4",
+          "Width": 32
+        }
+      },
+      {
+        "Context": "function-argument",
+        "Kind": "none",
+        "Name": "since",
+        "Number": 2,
+        "SQLType": {
+          "Category": "temporal",
+          "EngineName": "timestamptz",
+          "Temporal": "timestamp",
+          "TimeZone": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ByColonEquals, command: many)\nSELECT id FROM latest(most := $1, since := $2);",
+    "Template": "SELECT ⟨c0:id⟩ FROM latest(most := ⟨p0⟩, since := ⟨p1⟩);⟨arguments p0 p1⟩"
+  }
+]

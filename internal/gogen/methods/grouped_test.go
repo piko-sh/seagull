@@ -26,8 +26,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"piko.sh/goastutil"
 
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -70,6 +73,35 @@ func TestGroupedParentFlagRespectsExplicitRowAndEmbedTypeNames(t *testing.T) {
 	source := renderDecl(t, GroupedManyMethod(emission, query, StaticPrelude(query)))
 	require.Contains(t, source, "var repeatedParent3 bool")
 	require.Contains(t, source, "append(results, repeatedParent{Orders: repeatedParent2{")
+}
+
+func TestGroupKeysCompareValuesAndNotPointers(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name   string
+		goType gomodel.GoType
+		index  string
+		key    string
+	}{
+		{name: "a plain value", goType: gomodel.GoType{Name: "string"}, index: "string", key: "column"},
+		{name: "bytes", goType: gomodel.GoType{Name: "[]byte"}, index: "string", key: "string(column)"},
+		{name: "bytes by their other name", goType: gomodel.GoType{Name: "[]uint8"}, index: "string", key: "string(column)"},
+		{name: "a decimal", goType: gomodel.GoType{Package: "github.com/shopspring/decimal", Name: "Decimal"}, index: "string", key: "column.String()"},
+		{name: "a pointer to text", goType: gomodel.GoType{Name: "*string"}, index: "struct {\n\tvalue\tstring\n\tpresent\tbool\n}", key: "*column"},
+		{name: "a pointer to a time", goType: gomodel.GoType{Package: "time", Name: "*Time"}, index: "struct {\n\tvalue\ttime.Time\n\tpresent\tbool\n}", key: "*column"},
+		{name: "a pointer to bytes", goType: gomodel.GoType{Name: "*[]byte"}, index: "struct {\n\tvalue\tstring\n\tpresent\tbool\n}", key: "string(*column)"},
+		{name: "a pointer to a big integer", goType: gomodel.GoType{Package: "math/big", Name: "*Int"}, index: "struct {\n\tvalue\tstring\n\tpresent\tbool\n}", key: "column.String()"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			index := keyTypeExpression(testCase.goType, goast.NewImportTracker())
+			key := keyValue(testCase.goType, goastutil.CachedIdent("column"))
+			require.Equal(t, []string{testCase.index, testCase.key}, renderExpressions(t, []ast.Expr{index, key}))
+		})
+	}
 }
 
 func TestGroupByKeyColumnAndTableSplitOnDot(t *testing.T) {

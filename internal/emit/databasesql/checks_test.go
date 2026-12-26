@@ -499,3 +499,44 @@ func TestCheckRefusesAValueWhoseTypeNestsDeeperThanGeneratedCodeFollows(t *testi
 		})
 	}
 }
+
+func TestCheckRefusesACompleteBatchTheDriverCannotCount(t *testing.T) {
+	t.Parallel()
+
+	duplicate := " ON DUPLICATE KEY UPDATE name = VALUES(name)"
+	testCases := []struct {
+		name   string
+		want   string
+		insert string
+		after  string
+		types  [2]string
+		engine dialect.DialectPort
+	}{
+		{name: "PostgreSQL upsert", engine: postgres.New(), insert: "INSERT INTO birds (id, name) VALUES ", after: " ON CONFLICT (id) DO UPDATE SET name = excluded.name"},
+		{name: "SQLite upsert", engine: sqlite.New(), insert: "INSERT INTO birds (id, name) VALUES ", after: " ON CONFLICT (id) DO UPDATE SET name = excluded.name"},
+		{name: "MySQL insert", engine: mysql.New(), insert: "INSERT INTO birds (id, name) VALUES "},
+		{name: "MySQL upsert", engine: mysql.New(), insert: "INSERT INTO birds (id, name) VALUES ", after: duplicate, want: "counts two rows for each row an upsert updates"},
+		{name: "MySQL upsert after VALUE", engine: mysql.New(), insert: "INSERT INTO birds (id, name) VALUE ", after: duplicate, want: "counts two rows for each row an upsert updates"},
+		{name: "MySQL REPLACE", engine: mysql.New(), insert: "REPLACE INTO birds (id, name) VALUES ", want: "counts two rows for each row an upsert updates"},
+		{name: "ClickHouse insert", engine: clickhouse.New(), insert: "INSERT INTO birds (id, name) VALUES ", types: [2]string{"UInt64", "String"}, want: "does not report"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			info := dialect.Wrap(testCase.engine).Info()
+			row := templateRow(templateText("("), templateParameter(0, testCase.types[0]), templateText(", "), templateParameter(1, testCase.types[1]), templateText(")"))
+			query := birdsBatch(t, &info, sqlmodel.QueryCommandBatch, templateText(testCase.insert), row, templateText(testCase.after))
+			query.Complete = true
+			problems := New().Check(checkRequest(info, query))
+
+			if testCase.want == "" {
+				require.Empty(t, problems)
+				return
+			}
+			require.Len(t, problems, 1)
+			require.Equal(t, diag.CodeEmitterUnsupported, problems[0].Code)
+			require.Contains(t, problems[0].Message, testCase.want)
+		})
+	}
+}

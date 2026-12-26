@@ -267,6 +267,7 @@ databases:
       empty_slices: true
       doc_comments: true
       reuse_models: true
+      align_fields: true
       wrap_errors: true
       types:
         overrides:
@@ -283,6 +284,7 @@ databases:
 	require.True(t, settings.EmptySlices)
 	require.True(t, settings.DocComments)
 	require.True(t, settings.ReuseModels)
+	require.True(t, settings.AlignFields)
 	require.True(t, settings.WrapErrors)
 	require.Equal(t, map[string]string{"validate": "required,email"}, settings.Types.Overrides[0].StructTags)
 }

@@ -1,0 +1,4 @@
+{
+  "description": "A table function in FROM takes arguments by name, written name => value or name := value, and a parameter passed so is typed from the parameter of that name",
+  "expectedDiagnosticCount": 0
+}

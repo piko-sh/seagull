@@ -40,8 +40,13 @@ const (
 	valuesChoices
 )
 
-// keywordAS is the AS keyword.
-const keywordAS = "AS"
+const (
+	// openingParenthesis opens a list or a subquery.
+	openingParenthesis = "("
+
+	// keywordAS is the AS keyword.
+	keywordAS = "AS"
+)
 
 // insertSources lists the INSERT sources a swap writes, each a function of the target's
 // columns.
@@ -140,7 +145,7 @@ type insertParts struct {
 //
 // Returns int which is the index after the list.
 func (parts *insertParts) readColumnList(tokens []token, index int) int {
-	if index >= len(tokens) || !tokens[index].is("(") || startsQuery(tokens, index+1) {
+	if index >= len(tokens) || !tokens[index].is(openingParenthesis) || startsQuery(tokens, index+1) {
 		return index
 	}
 	closing := matchingParenthesis(tokens, index)
@@ -208,7 +213,7 @@ func skipSettings(tokens []token, index int) int {
 		return index
 	}
 	return topLevelIndex(tokens, index, func(next token) bool {
-		return isOneOf(next, []string{"VALUES", "SELECT", "WITH", "FORMAT", "("})
+		return isOneOf(next, []string{"VALUES", "SELECT", "WITH", "FORMAT", openingParenthesis})
 	})
 }
 
@@ -219,7 +224,7 @@ func skipSettings(tokens []token, index int) int {
 //
 // Returns bool which is true for SELECT, WITH, TABLE, VALUES or a parenthesis.
 func startsQuery(tokens []token, index int) bool {
-	return index < len(tokens) && isOneOf(tokens[index], []string{"SELECT", "WITH", "TABLE", "VALUES", "("})
+	return index < len(tokens) && isOneOf(tokens[index], []string{"SELECT", "WITH", "TABLE", "VALUES", openingParenthesis})
 }
 
 // sourceEnd finds where an INSERT source ends: at a conflict clause, a row alias,
@@ -297,7 +302,7 @@ func anyPosition(positions []func(int) bool, index int) bool {
 // Returns int which is the depth after it, never below zero.
 func nextDepth(depth int, next token) int {
 	switch {
-	case next.is("("):
+	case next.is(openingParenthesis):
 		return depth + 1
 	case next.is(")") && depth > 0:
 		return depth - 1

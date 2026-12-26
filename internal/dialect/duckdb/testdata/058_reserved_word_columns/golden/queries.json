@@ -64,7 +64,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "where",
-        "Nullable": true,
         "Number": 1,
         "Origin": {
           "Column": "where",
@@ -83,7 +82,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "select",
-        "Nullable": true,
         "Number": 2,
         "Origin": {
           "Column": "select",
@@ -130,7 +128,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "where",
-        "Nullable": true,
         "Number": 2,
         "Origin": {
           "Column": "where",

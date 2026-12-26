@@ -1,0 +1,16 @@
+{
+  "failure joined": true,
+  "files": [
+    "true 1 false kept 01"
+  ],
+  "nil transaction panics": true,
+  "only the failure": true,
+  "order": [
+    "Name",
+    "Content",
+    "ID",
+    "Ready",
+    "Done"
+  ],
+  "panicked": true
+}

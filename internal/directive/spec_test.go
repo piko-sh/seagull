@@ -207,7 +207,7 @@ func TestKeywordArgumentNames_ReturnsAcceptedKeysInDisplayOrder(t *testing.T) {
 	spec, found := lookupDirective("query")
 	require.True(t, found)
 
-	assert.Equal(t, []string{"dynamic", "readonly", "nullable", "optional", "group_by", "model", "row"}, keywordArgumentNames(spec))
+	assert.Equal(t, []string{"dynamic", "readonly", "nullable", "optional", "complete", "group_by", "model", "row"}, keywordArgumentNames(spec))
 }
 
 func TestKeywordArgumentNames_ReturnsNilForNilSpec(t *testing.T) {

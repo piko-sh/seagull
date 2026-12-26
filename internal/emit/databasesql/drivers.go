@@ -211,6 +211,10 @@ type driverProfile struct {
 
 	// upsertsRowByRow reports whether repeated keys in one upsert are applied in row order.
 	upsertsRowByRow bool
+
+	// miscountsUpserts reports an engine that counts two rows for each row an upsert updates
+	// and none for a row it leaves unchanged.
+	miscountsUpserts bool
 }
 
 var (
@@ -278,6 +282,7 @@ var (
 		refusesNullElements:              false,
 		readsTextProtocolBytes:           false,
 		upsertsRowByRow:                  false,
+		miscountsUpserts:                 false,
 		bulkLead:                         bulkLeadNone,
 		buildsElement:                    nil,
 		enums:                            gogen.EnumStrings{},
@@ -422,6 +427,7 @@ func mysqlProfile() driverProfile {
 	profile.readsTextProtocolBytes = true
 	profile.types.TimeOfDay = textSlot
 	profile.upsertsRowByRow = true
+	profile.miscountsUpserts = true
 	return profile
 }
 
@@ -577,6 +583,7 @@ func clickHouseProfile() driverProfile {
 		refusesNullElements:              false,
 		readsTextProtocolBytes:           false,
 		upsertsRowByRow:                  false,
+		miscountsUpserts:                 false,
 		bulkLead:                         bulkLeadClickHouseBatch,
 		buildsElement:                    nil,
 		enums:                            clickHouseEnums,

@@ -57,6 +57,7 @@ func (r *TypeResolver) resolvePredicate(
 	if _, isLogical := expression.(*ast.LogicalOpExpression); isLogical {
 		r.noteConditionParameters(operands...)
 	}
+	r.noteNullMatches(expression, operands, operandNullability)
 	r.noteComparedParameters(expression, operands, operandTypes, scope)
 	r.noteComparedRows(ctx, expression, scope, dataModifying)
 	if typer := r.capabilities.Predicates; typer != nil {
@@ -143,12 +144,12 @@ func (r *TypeResolver) noteComparedRows(ctx context.Context, expression ast.Expr
 	switch typed := expression.(type) {
 	case *ast.ComparisonExpression:
 		if typed != nil {
-			r.notePairedRows(ctx, typed.Left, typed.Right, scope, dataModifying)
+			r.notePairedRows(ctx, typed.Operator, typed.Left, typed.Right, scope, dataModifying)
 		}
 	case *ast.InListExpression:
 		if typed != nil {
 			for _, value := range typed.Values {
-				r.notePairedRows(ctx, typed.Inner, value, scope, dataModifying)
+				r.notePairedRows(ctx, "=", typed.Inner, value, scope, dataModifying)
 			}
 		}
 	}
@@ -158,11 +159,12 @@ func (r *TypeResolver) noteComparedRows(ctx context.Context, expression ast.Expr
 // compared with, pair by pair, typing the elements again without reporting their problems
 // a second time.
 //
+// Takes operator (string) which compares the rows.
 // Takes left (ast.Expression) which is one row.
 // Takes right (ast.Expression) which is the other.
 // Takes scope (*ScopeChain) which resolves the elements' names.
 // Takes dataModifying (*bool) which is set to true if an element modifies data.
-func (r *TypeResolver) notePairedRows(ctx context.Context, left, right ast.Expression, scope *ScopeChain, dataModifying *bool) {
+func (r *TypeResolver) notePairedRows(ctx context.Context, operator string, left, right ast.Expression, scope *ScopeChain, dataModifying *bool) {
 	leftRow, leftIsRow := left.(*ast.RowValueExpression)
 	rightRow, rightIsRow := right.(*ast.RowValueExpression)
 	if !leftIsRow || !rightIsRow || leftRow == nil || rightRow == nil || len(leftRow.Elements) != len(rightRow.Elements) {
@@ -172,10 +174,13 @@ func (r *TypeResolver) notePairedRows(ctx context.Context, left, right ast.Expre
 	for index := range leftRow.Elements {
 		pair := []ast.Expression{leftRow.Elements[index], rightRow.Elements[index]}
 		types := make([]sqlmodel.SQLType, len(pair))
+		nullability := make([]bool, len(pair))
 		for position, element := range pair {
-			types[position], _, _ = r.resolveExpressionType(ctx, element, scope, dataModifying)
+			types[position], nullability[position], _ = r.resolveExpressionType(ctx, element, scope, dataModifying)
 		}
-		r.noteComparedParameters(&ast.ComparisonExpression{Operator: "=", Left: pair[0], Right: pair[1], Quantifier: ""}, pair, types, scope)
+		comparison := &ast.ComparisonExpression{Operator: operator, Left: pair[0], Right: pair[1], Quantifier: ""}
+		r.noteNullMatches(comparison, pair, nullability)
+		r.noteComparedParameters(comparison, pair, types, scope)
 	}
 }
 

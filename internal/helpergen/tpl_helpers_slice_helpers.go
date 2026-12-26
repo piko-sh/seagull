@@ -48,6 +48,7 @@ func helpersSliceHelpersDeclarations() []ast.Decl {
 		helpersSliceHelpersSglListSize(),
 		helpersSliceHelpersSglWriteList(),
 		helpersSliceHelpersSglExpandAt(),
+		helpersSliceHelpersSglExpandCounted(),
 	}
 }
 
@@ -61,6 +62,7 @@ func helpersSliceHelpersSglListPrefix() ast.Decl {
 		directed(value("sglListSuffix", nil, str("")), "inline suffix"),
 		directed(value("sglListSuffixed", nil, id("false")), "inline suffixed"),
 		directed(value("sglListNumbered", nil, id("true")), "inline numbered"),
+		directed(value("sglListCounted", nil, id("false")), "inline counted"),
 	)
 }
 
@@ -193,20 +195,25 @@ func helpersSliceHelpersSglSplice() ast.Decl {
 		local(single("var", value("statement", id("sglStatement")))),
 		set(sel("statement.query"), id("query")),
 		do(calls("statement.builder.Grow", id("size"))),
-		each(
-			id("_"),
-			id("list"),
-			":=",
-			id("lists"),
-			do(
-				calls(
-					"sglExpandAt",
-					un("&", id("statement")),
-					sel("list.mark"),
-					sel("list.first"),
-					sel("list.count"),
+		branch(
+			nil,
+			id("sglListCounted"),
+			stmts(do(calls("sglExpandCounted", un("&", id("statement")), id("lists")))),
+			block(each(
+				id("_"),
+				id("list"),
+				":=",
+				id("lists"),
+				do(
+					calls(
+						"sglExpandAt",
+						un("&", id("statement")),
+						sel("list.mark"),
+						sel("list.first"),
+						sel("list.count"),
+					),
 				),
-			),
+			)),
 		),
 		do(calls("statement.copyTo", calls("len", id("query")))),
 		ret(calls("statement.builder.String")),
@@ -298,5 +305,48 @@ func helpersSliceHelpersSglExpandAt() ast.Decl {
 		do(calls("statement.copyTo", sel("mark.Start"))),
 		do(calls("sglWriteList", un("&", sel("statement.builder")), id("first"), id("count"))),
 		set(sel("statement.cursor"), sel("mark.End")),
+	)
+}
+
+// helpersSliceHelpersSglExpandCounted builds the sglExpandCounted declaration.
+//
+// SQLite gives a bare ? the number after the largest one written so far. Only the first
+// placeholder of a list needs its number then, unless an earlier list went past it. Some
+// drivers compare the number of each numbered placeholder with every argument, so a long
+// numbered list costs them quadratic time.
+//
+// Returns ast.Decl which declares it.
+func helpersSliceHelpersSglExpandCounted() ast.Decl {
+	return directed(
+		function(
+			"sglExpandCounted",
+			"func(statement *sglStatement, lists []sglListExpansion)",
+			define("largest", num("0")),
+			each(
+				id("_"),
+				id("list"),
+				":=",
+				id("lists"),
+				when(
+					op(op(sel("list.count"), "==", num("0")), "||", op(sel("list.first"), "<=", id("largest"))),
+					do(calls("sglExpandAt", id("statement"), sel("list.mark"), sel("list.first"), sel("list.count"))),
+					jump("continue", ""),
+				),
+				do(calls("statement.copyTo", sel("list.mark.Start"))),
+				do(calls("statement.builder.WriteString", op(str("("), "+", id("sglListPrefix")))),
+				do(calls("statement.builder.WriteString", calls("strconv.Itoa", sel("list.first")))),
+				each(
+					nil,
+					nil,
+					"",
+					op(sel("list.count"), "-", num("1")),
+					do(calls("statement.builder.WriteString", op(str(","), "+", id("sglListPrefix")))),
+				),
+				do(calls("statement.builder.WriteByte", char("')'"))),
+				set(sel("statement.cursor"), sel("list.mark.End")),
+				set(id("largest"), op(op(sel("list.first"), "+", sel("list.count")), "-", num("1"))),
+			),
+		),
+		"when counted",
 	)
 }

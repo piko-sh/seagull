@@ -339,6 +339,8 @@ func (n *nativeDriver) multiRow(query *gogen.Query) (ast.Decl, error) {
 		Vocabulary: n.vocabulary,
 		Connection: nativeConnection,
 		Limit:      batchLimit(n.dialect),
+		Counted:    false,
+		Static:     false,
 		PerRow:     false,
 		Lead:       nil,
 	}

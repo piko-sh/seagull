@@ -36,11 +36,11 @@ func TestReusableScanDestinationsFollowTheSelectedMapping(t *testing.T) {
 		return sqlmodel.SQLType{Category: sqlmodel.TypeCategoryArray, ElementType: e}
 	}
 	var natural MappingTable
-	for _, value := range []sqlmodel.SQLType{json, text, array(&text), {Category: sqlmodel.TypeCategoryUUID}, {Category: sqlmodel.TypeCategoryMap, KeyType: &text, ElementType: &json}} {
+	for _, value := range []sqlmodel.SQLType{json, text, binary, array(&text), {Category: sqlmodel.TypeCategoryUUID}, {Category: sqlmodel.TypeCategoryMap, KeyType: &text, ElementType: &json}} {
 		require.True(t, natural.ReusableScanDestination(value, false))
 		require.True(t, natural.ReusableScanDestination(value, true))
 	}
-	for _, value := range []sqlmodel.SQLType{binary, array(&binary), array(&sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger, Width: 8, Unsigned: true}), {Category: sqlmodel.TypeCategoryUnknown}, {Category: sqlmodel.TypeCategoryStruct}} {
+	for _, value := range []sqlmodel.SQLType{array(&binary), array(&sqlmodel.SQLType{Category: sqlmodel.TypeCategoryInteger, Width: 8, Unsigned: true}), {Category: sqlmodel.TypeCategoryUnknown}, {Category: sqlmodel.TypeCategoryStruct}} {
 		require.False(t, natural.ReusableScanDestination(value, false))
 	}
 	configured := MappingTable{Slots: gomodel.TypeSlots{JSON: gomodel.TypeSlot{NotNull: gomodel.GoType{Name: "Document"}}}}
@@ -48,6 +48,11 @@ func TestReusableScanDestinationsFollowTheSelectedMapping(t *testing.T) {
 	require.False(t, configured.ReusableScanDestination(array(&json), false))
 	configured.Mappings = []Mapping{{SQLCategory: sqlmodel.TypeCategoryText, NotNull: gomodel.GoType{Name: "Tagged"}}}
 	require.False(t, configured.ReusableScanDestination(array(&text), false))
+	borrowing := MappingTable{Mappings: []Mapping{{
+		SQLCategory: sqlmodel.TypeCategoryBinary,
+		NotNull:     gomodel.GoType{Package: "database/sql", Name: "RawBytes"},
+	}}}
+	require.False(t, borrowing.ReusableScanDestination(binary, false))
 }
 
 func TestReusableEnumScanDestinationUsesItsDeclaredName(t *testing.T) {

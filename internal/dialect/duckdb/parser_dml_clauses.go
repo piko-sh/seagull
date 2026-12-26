@@ -113,18 +113,6 @@ var (
 	}
 )
 
-// parseWhereClause skips tokens of a WHERE expression up to the next clause boundary,
-// registering parameters along the way.
-func (p *parser) parseWhereClause() {
-	p.parseExpressionUntilTerminator()
-}
-
-// parseExpressionUntilTerminator skips a WHERE or HAVING expression up to the next clause
-// boundary, registering parameters along the way.
-func (p *parser) parseExpressionUntilTerminator() {
-	p.skipTokensUntilTerminatorSet(whereExpressionTerminatorKeywords)
-}
-
 // skipTokensUntilTerminatorSet advances tokens until a top-level keyword from terminators
 // or an unmatched closing parenthesis.
 //
@@ -878,9 +866,7 @@ func (p *parser) parseOnConflict(target ast.TableReference) (ast.ConflictAction,
 	p.parseSetClause(target.Name)
 	p.checkConflictAssignments(actionStart, p.Position)
 	if p.MatchKeyword(keywordWHERE) {
-		conditionStart := p.Position
-		p.parseWhereClause()
-		p.requireOneExpression(conditionStart, p.Position)
+		p.parseCondition(ast.ClauseWhere, whereExpressionTerminatorKeywords)
 	}
 	p.refuseConflictActionSubquery(actionStart, p.Position)
 	return ast.ConflictActionDoUpdate, nil

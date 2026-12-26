@@ -37,7 +37,12 @@ const fakeDatabasePath = "example.com/fakedb"
 
 const fakeDatabaseSource = `package fakedb
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+var ErrTxClosed = errors.New("closed")
 
 type Tx struct{}
 
@@ -77,6 +82,7 @@ var databaseSQLSpec = emitkit.QuerierSpec{
 		Type:            goType("database/sql", "*Tx"),
 		Parameter:       "transaction",
 		Begin:           "BeginTx",
+		Ended:           goType("database/sql", "ErrTxDone"),
 		Source:          emitkit.DBTXParameter{Name: "db", Type: goType("database/sql", "*DB"), Variadic: false},
 		BeginOptions:    true,
 		EndTakesContext: false,
@@ -95,6 +101,7 @@ var contextEndingSpec = emitkit.QuerierSpec{
 		Type:            goType(fakeDatabasePath, "*Tx"),
 		Parameter:       "transaction",
 		Begin:           "Begin",
+		Ended:           goType(fakeDatabasePath, "ErrTxClosed"),
 		Source:          emitkit.DBTXParameter{Name: "pool", Type: goType(fakeDatabasePath, "*Pool"), Variadic: false},
 		BeginOptions:    false,
 		EndTakesContext: true,
@@ -143,7 +150,7 @@ func TestQuerierGeneratesAPackageThatTypeChecks(t *testing.T) {
 				"func NewWithReplica(",
 				"type dbtxWrapper interface",
 				"func (queries *Queries) WithTx(transaction *sql.Tx) *Queries",
-				"func (queries *Queries) RunInTx(ctx context.Context, db *sql.DB, fn func(*Queries) error) error",
+				"func (queries *Queries) RunInTx(ctx context.Context, db *sql.DB, fn func(*Queries) error) (err error)",
 				"db.BeginTx(ctx, nil)",
 			},
 			unwants: []string{"Rollback(ctx)", "Commit(ctx)"},
@@ -152,7 +159,7 @@ func TestQuerierGeneratesAPackageThatTypeChecks(t *testing.T) {
 			name: "transactions that end with the context",
 			spec: contextEndingSpec,
 			want: []string{
-				"func (queries *Queries) RunInTx(ctx context.Context, pool *fakedb.Pool, fn func(*Queries) error) error",
+				"func (queries *Queries) RunInTx(ctx context.Context, pool *fakedb.Pool, fn func(*Queries) error) (err error)",
 				"pool.Begin(ctx)",
 				"Commit(ctx)",
 			},
@@ -175,7 +182,7 @@ func TestQuerierGeneratesAPackageThatTypeChecks(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			file, err := emitkit.Querier("store", testCase.spec, false, nil)
+			file, err := emitkit.Querier("store", testCase.spec, "sgl", false, nil)
 			require.NoError(t, err)
 
 			require.Equal(t, "querier.go", file.Name)
@@ -202,7 +209,7 @@ func TestQuerierRejectsAReplicaSharingOneConnection(t *testing.T) {
 	spec := contextEndingSpec
 	spec.Replica = true
 
-	file, err := emitkit.Querier("store", spec, false, nil)
+	file, err := emitkit.Querier("store", spec, "sgl", false, nil)
 
 	require.ErrorContains(t, err, "a replica needs separate reader and writer fields")
 	require.Empty(t, file.Name)
@@ -227,7 +234,7 @@ func TestQuerierDeclaresTheTransactionHelpersOfASpec(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			file, err := emitkit.Querier("store", testCase.spec, false, nil)
+			file, err := emitkit.Querier("store", testCase.spec, "sgl", false, nil)
 			require.NoError(t, err)
 			syntax, err := parser.ParseFile(token.NewFileSet(), file.Name, file.Content, 0)
 			require.NoError(t, err)
@@ -243,4 +250,20 @@ func TestQuerierDeclaresTheTransactionHelpersOfASpec(t *testing.T) {
 			require.Equal(t, testCase.names, names)
 		})
 	}
+}
+
+func TestRunInTxRollsBackWithAContextThatOutlivesTheCaller(t *testing.T) {
+	t.Parallel()
+
+	const detached = `context.WithTimeoutCause(context.WithoutCancel(ctx), 5*time.Second, errors.New("sgl: rolling back the transaction took too long"))`
+	ending, err := emitkit.Querier("store", contextEndingSpec, "sgl", false, nil)
+	require.NoError(t, err)
+	require.Contains(t, string(ending.Content), detached)
+	require.Contains(t, string(ending.Content), "Rollback(rollbackCtx)")
+	require.Contains(t, string(ending.Content), "&& ctx.Err() == nil {")
+
+	plain, err := emitkit.Querier("store", databaseSQLSpec, "sgl", false, nil)
+	require.NoError(t, err)
+	require.Contains(t, string(plain.Content), "Rollback(); rollbackErr != nil")
+	require.NotContains(t, string(plain.Content), "WithoutCancel")
 }

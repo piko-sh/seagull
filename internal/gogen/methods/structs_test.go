@@ -159,7 +159,7 @@ func TestBuildParamsStructNamesEachFieldAsThePlanDoes(t *testing.T) {
 	}
 	query := queryFor(t, emission, analysed)
 
-	source := renderDecl(t, BuildParamsStruct(query, analysed.Parameters))
+	source := renderDecl(t, BuildParamsStruct(query, analysed.Parameters, false))
 
 	require.Equal(t, "type MoveBoatParams struct {\n\tName\tstring\n\tBerth\tstring\n}", source)
 }

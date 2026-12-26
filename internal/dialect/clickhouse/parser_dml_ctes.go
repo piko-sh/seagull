@@ -44,20 +44,34 @@ func (p *parser) columnListBeforeAs(offset int) bool {
 		case tokenComma:
 			continue
 		case tokenRightParen:
-			return p.PeekAt(index+columnListAsOffset).IsKeyword(tokenIdentifier, kwAs) && p.PeekAt(index+columnListBodyOffset).Kind == tokenLeftParen
+			return p.PeekAt(index+columnListAsOffset).IsKeyword(tokenIdentifier, kwAs) && p.opensCTEBody(index+columnListBodyOffset)
 		default:
 			return false
 		}
 	}
 }
 
+// opensCTEBody reports whether the token at an offset opens the body of a CTE. That is a
+// parenthesis, or MATERIALIZED before one.
+//
+// Takes offset (int) which is the offset from the current token.
+//
+// Returns bool which is true for a body.
+func (p *parser) opensCTEBody(offset int) bool {
+	if p.PeekAt(offset).IsKeyword(tokenIdentifier, kwMaterialized) {
+		offset++
+	}
+	return p.PeekAt(offset).Kind == tokenLeftParen
+}
+
 // parseSingleCTE consumes one CTE entry from the WITH list. Returns more=true when the
 // caller should keep iterating because a trailing comma promised another entry, and
 // more=false otherwise.
 //
-// Recognises the optional trailing `MATERIALIZED` and `NOT MATERIALIZED` qualifiers the
-// parser accepts after the closing paren of the CTE body. When present the qualifier is
-// captured in the definition's detail.
+// Recognises the optional `MATERIALIZED` ClickHouse reads before the body, and the
+// trailing `MATERIALIZED` and `NOT MATERIALIZED` qualifiers the parser accepts after the
+// closing paren of the CTE body. When present the qualifier is captured in the
+// definition's detail.
 //
 // Takes analysis (*ast.RawQueryAnalysis), the analysis to populate with the parsed CTE.
 // Takes isRecursive (bool), the WITH RECURSIVE flag propagated from parseCTEList.
@@ -66,7 +80,7 @@ func (p *parser) columnListBeforeAs(offset int) bool {
 // Returns error when the entry is malformed.
 func (p *parser) parseSingleCTE(analysis *ast.RawQueryAnalysis, isRecursive bool) (more bool, err error) {
 	listed := p.Current().Kind == tokenIdentifier && p.columnListBeforeAs(1)
-	if !listed && (p.Current().Kind != tokenIdentifier || !p.Peek().IsKeyword(tokenIdentifier, kwAs) || p.PeekAt(2).Kind != tokenLeftParen) {
+	if !listed && (p.Current().Kind != tokenIdentifier || !p.Peek().IsKeyword(tokenIdentifier, kwAs) || !p.opensCTEBody(2)) {
 		return p.parseExpressionAlias(analysis)
 	}
 	cteName, parseErr := p.parseIdentifierOrKeyword()
@@ -80,6 +94,7 @@ func (p *parser) parseSingleCTE(analysis *ast.RawQueryAnalysis, isRecursive bool
 		}
 	}
 	p.Advance()
+	materialised := p.MatchKeyword(kwMaterialized)
 	body, bodyErr := p.collectParenthesised()
 	if bodyErr != nil {
 		return false, bodyErr
@@ -102,6 +117,9 @@ func (p *parser) parseSingleCTE(analysis *ast.RawQueryAnalysis, isRecursive bool
 		ParameterReferences: nestedAnalysis.ParameterReferences,
 		IsRecursive:         isRecursive,
 		Detail:              nil,
+	}
+	if materialised {
+		definition.Detail = &cteDetail{materialized: true}
 	}
 	p.captureCTEMaterializedQualifier(&definition)
 	p.mergeNestedParameterReferences(analysis, nested, nestedAnalysis)

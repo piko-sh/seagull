@@ -79,6 +79,24 @@ const (
 	// identRunInTx names the method that runs a function inside a transaction.
 	identRunInTx = "RunInTx"
 
+	// identRollbackError names RunInTx's error of a rollback.
+	identRollbackError = "rollbackErr"
+
+	// identRollbackContext is the context RunInTx rolls back with.
+	identRollbackContext = "rollbackCtx"
+
+	// identCancel releases that context.
+	identCancel = "cancel"
+
+	// rollbackSeconds bounds how long that rollback may take.
+	rollbackSeconds = 5
+
+	// rollbackTimedOut is the cause of that context ending too soon, after the prefix.
+	rollbackTimedOut = ": rolling back the transaction took too long"
+
+	// withoutTransaction is the panic of WithTx without a transaction, after the prefix.
+	withoutTransaction = ": WithTx needs a transaction"
+
 	// identBlank is the blank identifier.
 	identBlank = "_"
 )
@@ -160,6 +178,10 @@ type TransactionSpec struct {
 	// Begin is the connection method that begins a transaction.
 	Begin string
 
+	// Ended is the driver's error for a transaction that was committed or rolled back
+	// already, such as sql.ErrTxDone.
+	Ended gomodel.GoType
+
 	// Source is RunInTx's parameter for the connection that begins the transaction.
 	Source DBTXParameter
 
@@ -176,12 +198,13 @@ type TransactionSpec struct {
 //
 // Takes packageName (string) which names the generated package.
 // Takes spec (QuerierSpec) which specifies the connection fields and factories.
+// Takes errorPrefix (string) which prefixes the text of every generated error.
 // Takes spaced (bool) which selects blank lines between declarations.
 // Takes references (map[string]struct{}) which receives the identifiers when supplied.
 //
 // Returns gomodel.GeneratedFile which contains the connection API.
 // Returns error when its connection or formatting is invalid.
-func Querier(packageName string, spec QuerierSpec, spaced bool, references map[string]struct{}) (gomodel.GeneratedFile, error) {
+func Querier(packageName string, spec QuerierSpec, errorPrefix string, spaced bool, references map[string]struct{}) (gomodel.GeneratedFile, error) {
 	if spec.Replica && spec.Connections.Reader == spec.Connections.Writer {
 		return gomodel.GeneratedFile{Name: "", Content: nil}, fmt.Errorf("querier: a replica needs separate reader and writer fields, not %q", spec.Connections.Reader)
 	}
@@ -191,7 +214,7 @@ func Querier(packageName string, spec QuerierSpec, spaced bool, references map[s
 	if spec.PackageNote != "" {
 		packageDoc = "Package " + packageName + " " + spec.PackageNote
 	}
-	declarations := querierDeclarations(&spec, tracker)
+	declarations := querierDeclarations(&spec, errorPrefix, tracker)
 	if references != nil {
 		maps.Copy(references, goast.UnqualifiedIdentifiers(declarations))
 	}
@@ -205,10 +228,11 @@ func Querier(packageName string, spec QuerierSpec, spaced bool, references map[s
 // querierDeclarations returns every declaration of the querier file, in order.
 //
 // Takes spec (*QuerierSpec) which describes the querier.
+// Takes errorPrefix (string) which prefixes the text of every generated error.
 // Takes tracker (*goast.ImportTracker) which collects the imports the types need.
 //
 // Returns []ast.Decl which holds the declarations.
-func querierDeclarations(spec *QuerierSpec, tracker *goast.ImportTracker) []ast.Decl {
+func querierDeclarations(spec *QuerierSpec, errorPrefix string, tracker *goast.ImportTracker) []ast.Decl {
 	declarations := []ast.Decl{dbtxInterface(spec.DBTX, tracker)}
 	if spec.WrapDBTX {
 		declarations = append(declarations, wrapperInterface())
@@ -218,7 +242,7 @@ func querierDeclarations(spec *QuerierSpec, tracker *goast.ImportTracker) []ast.
 		declarations = append(declarations, newWithReplicaFunction(spec))
 	}
 	if spec.Transactions != nil {
-		declarations = append(declarations, transactionDeclarations(spec, tracker)...)
+		declarations = append(declarations, transactionDeclarations(spec, errorPrefix, tracker)...)
 	}
 	return declarations
 }
@@ -227,15 +251,16 @@ func querierDeclarations(spec *QuerierSpec, tracker *goast.ImportTracker) []ast.
 // RunInTx.
 //
 // Takes spec (*QuerierSpec) which describes the querier, and whose Transactions is set.
+// Takes errorPrefix (string) which prefixes the text of every generated error.
 // Takes tracker (*goast.ImportTracker) which collects the imports the types need.
 //
 // Returns []ast.Decl which holds the declarations.
-func transactionDeclarations(spec *QuerierSpec, tracker *goast.ImportTracker) []ast.Decl {
-	declarations := []ast.Decl{withTxMethod(spec, tracker)}
+func transactionDeclarations(spec *QuerierSpec, errorPrefix string, tracker *goast.ImportTracker) []ast.Decl {
+	declarations := []ast.Decl{withTxMethod(spec, errorPrefix, tracker)}
 	if spec.WrapDBTX {
 		declarations = append(declarations, wrapDBTXMethod())
 	}
-	return append(declarations, runInTxMethod(spec.Transactions, tracker))
+	return append(declarations, runInTxMethod(spec.Transactions, errorPrefix, tracker))
 }
 
 // dbtxInterface returns the DBTX interface declaration.
@@ -434,16 +459,21 @@ func resolveWrapper(source string) *ast.AssignStmt {
 // transaction, wrapped by the connection's wrapper when the spec wraps transactions.
 //
 // Takes spec (*QuerierSpec) which describes the querier, and whose Transactions is set.
+// Takes errorPrefix (string) which prefixes the text of the panic.
 // Takes tracker (*goast.ImportTracker) which collects the imports the types need.
 //
 // Returns *ast.FuncDecl which is the declaration.
-func withTxMethod(spec *QuerierSpec, tracker *goast.ImportTracker) *ast.FuncDecl {
+func withTxMethod(spec *QuerierSpec, errorPrefix string, tracker *goast.ImportTracker) *ast.FuncDecl {
 	transactions := spec.Transactions
 	transaction := goastutil.CachedIdent(transactions.Parameter)
 	body := []ast.Stmt{goastutil.ReturnStmt(queriesLiteral(spec, transaction, transaction, goastutil.NilIdent()))}
 	if spec.WrapDBTX {
 		body = wrappedWithTxBody(spec)
 	}
+	body = append([]ast.Stmt{goastutil.IfStmt(nil,
+		&ast.BinaryExpr{X: transaction, Op: token.EQL, Y: goastutil.NilIdent()},
+		goastutil.BlockStmt(&ast.ExprStmt{X: goastutil.CallExpr(goastutil.CachedIdent("panic"), goastutil.StrLit(errorPrefix+withoutTransaction))}),
+	)}, body...)
 	return &ast.FuncDecl{
 		Recv: queriesReceiver(),
 		Name: goastutil.CachedIdent(identWithTx),
@@ -519,10 +549,11 @@ func wrapDBTXMethod() *ast.FuncDecl {
 // querier on it, and commits when the function succeeds or rolls back when it fails.
 //
 // Takes transactions (*TransactionSpec) which describes the transaction helpers.
+// Takes errorPrefix (string) which prefixes the text of every generated error.
 // Takes tracker (*goast.ImportTracker) which collects the imports the types need.
 //
 // Returns *ast.FuncDecl which is the declaration.
-func runInTxMethod(transactions *TransactionSpec, tracker *goast.ImportTracker) *ast.FuncDecl {
+func runInTxMethod(transactions *TransactionSpec, errorPrefix string, tracker *goast.ImportTracker) *ast.FuncDecl {
 	return &ast.FuncDecl{
 		Recv: queriesReceiver(),
 		Name: goastutil.CachedIdent(identRunInTx),
@@ -535,18 +566,20 @@ func runInTxMethod(transactions *TransactionSpec, tracker *goast.ImportTracker) 
 					Results: goastutil.FieldList(goastutil.Field("", goastutil.CachedIdent(goast.IdentError))),
 				}),
 			),
-			Results: goastutil.FieldList(goastutil.Field("", goastutil.CachedIdent(goast.IdentError))),
+			Results: goastutil.FieldList(goastutil.Field(goast.IdentErr, goastutil.CachedIdent(goast.IdentError))),
 		},
-		Body: goastutil.BlockStmt(runInTxBody(transactions)...),
+		Body: goastutil.BlockStmt(runInTxBody(transactions, errorPrefix, tracker)...),
 	}
 }
 
 // runInTxBody returns the body of RunInTx.
 //
 // Takes transactions (*TransactionSpec) which describes the transaction helpers.
+// Takes errorPrefix (string) which prefixes the text of every generated error.
+// Takes tracker (*goast.ImportTracker) which collects the imports the body needs.
 //
 // Returns []ast.Stmt which holds the body.
-func runInTxBody(transactions *TransactionSpec) []ast.Stmt {
+func runInTxBody(transactions *TransactionSpec, errorPrefix string, tracker *goast.ImportTracker) []ast.Stmt {
 	contextArgument := goastutil.CachedIdent(goast.IdentCtx)
 	beginArguments := []ast.Expr{contextArgument}
 	if transactions.BeginOptions {
@@ -567,7 +600,7 @@ func runInTxBody(transactions *TransactionSpec) []ast.Stmt {
 			),
 		),
 		&ast.IfStmt{Cond: errNotNil(), Body: failure},
-		&ast.DeferStmt{Call: goastutil.CallExpr(goastutil.SelectorExprFrom(transaction, "Rollback"), endArguments...)},
+		deferredRollback(transactions, errorPrefix, tracker),
 		goastutil.IfStmt(
 			goastutil.AssignStmt(
 				goastutil.CachedIdent(goast.IdentErr),
@@ -581,6 +614,61 @@ func runInTxBody(transactions *TransactionSpec) []ast.Stmt {
 		),
 		goastutil.ReturnStmt(goastutil.CallExpr(goastutil.SelectorExprFrom(transaction, "Commit"), endArguments...)),
 	}
+}
+
+// deferredRollback returns the statement that rolls a transaction back when RunInTx
+// returns, and joins a failure to its result. The driver reports a transaction that has
+// ended already, which is no failure.
+//
+// A rollback that takes a context gets one of its own, since the caller's may have ended.
+// When it has, a failure is left out of the result, because a driver that was cancelled
+// while a statement ran has closed the connection, which ends the transaction.
+//
+// Takes transactions (*TransactionSpec) which names the driver's error of an ended
+// transaction.
+// Takes errorPrefix (string) which prefixes the text of every generated error.
+// Takes tracker (*goast.ImportTracker) which collects the imports the statement needs.
+//
+// Returns *ast.DeferStmt which is the statement.
+func deferredRollback(transactions *TransactionSpec, errorPrefix string, tracker *goast.ImportTracker) *ast.DeferStmt {
+	failure, result := goastutil.CachedIdent(identRollbackError), goastutil.CachedIdent(goast.IdentErr)
+	errorsFunction := func(name string) ast.Expr {
+		return tracker.AddType(gomodel.GoType{Composite: nil, Package: "errors", Name: name})
+	}
+	failed := &ast.BinaryExpr{
+		X:  &ast.BinaryExpr{X: failure, Op: token.NEQ, Y: goastutil.NilIdent()},
+		Op: token.LAND,
+		Y:  &ast.UnaryExpr{Op: token.NOT, X: goastutil.CallExpr(errorsFunction("Is"), failure, tracker.AddType(transactions.Ended))},
+	}
+	var body []ast.Stmt
+	var arguments []ast.Expr
+	if transactions.EndTakesContext {
+		caller := goastutil.CachedIdent(goast.IdentCtx)
+		contextFunction := func(name string, arguments ...ast.Expr) ast.Expr {
+			return goastutil.CallExpr(goastutil.SelectorExpr(goast.IdentContext, name), arguments...)
+		}
+		limit := &ast.BinaryExpr{X: goastutil.IntLit(rollbackSeconds), Op: token.MUL,
+			Y: tracker.AddType(gomodel.GoType{Composite: nil, Package: "time", Name: "Second"})}
+		cause := goastutil.CallExpr(errorsFunction("New"), goastutil.StrLit(errorPrefix+rollbackTimedOut))
+		body = append(body,
+			goastutil.DefineStmtMulti([]string{identRollbackContext, identCancel},
+				contextFunction("WithTimeoutCause", contextFunction("WithoutCancel", caller), limit, cause)),
+			&ast.DeferStmt{Call: goastutil.CallExpr(goastutil.CachedIdent(identCancel))},
+		)
+		arguments = []ast.Expr{goastutil.CachedIdent(identRollbackContext)}
+		failed = &ast.BinaryExpr{X: failed, Op: token.LAND, Y: &ast.BinaryExpr{
+			X: goastutil.CallExpr(goastutil.SelectorExprFrom(caller, "Err")), Op: token.EQL, Y: goastutil.NilIdent()}}
+	}
+	body = append(body, goastutil.IfStmt(
+		goastutil.DefineStmt(identRollbackError,
+			goastutil.CallExpr(goastutil.SelectorExprFrom(goastutil.CachedIdent(goast.IdentTransaction), "Rollback"), arguments...)),
+		failed,
+		goastutil.BlockStmt(goastutil.AssignStmt(result, goastutil.CallExpr(errorsFunction("Join"), result, failure))),
+	))
+	return &ast.DeferStmt{Call: goastutil.CallExpr(&ast.FuncLit{
+		Type: &ast.FuncType{Params: goastutil.FieldList(), Results: nil},
+		Body: goastutil.BlockStmt(body...),
+	})}
 }
 
 // errNotNil returns `err != nil`.

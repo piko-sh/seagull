@@ -54,6 +54,9 @@ const (
 	// suite's package.
 	acceptanceCorpusDirectory = "testdata/fuzz"
 
+	// acceptanceDigestBytes is how much of an input's digest its file name holds.
+	acceptanceDigestBytes = 8
+
 	// acceptanceCorpusMode is the permission of a saved input.
 	acceptanceCorpusMode = 0o600
 
@@ -277,7 +280,7 @@ func saveAcceptanceInput(t *testing.T, input []byte) (string, error) {
 	if err := os.MkdirAll(directory, acceptanceDirectoryMode); err != nil {
 		return "", fmt.Errorf("creating %s: %w", directory, err)
 	}
-	path := filepath.Join(directory, "minimised-"+hex.EncodeToString(digest[:8]))
+	path := filepath.Join(directory, "minimised-"+hex.EncodeToString(digest[:acceptanceDigestBytes]))
 	if err := os.WriteFile(path, fmt.Appendf(nil, "go test fuzz v1\n[]byte(%q)\n", input), acceptanceCorpusMode); err != nil {
 		return "", fmt.Errorf("writing %s: %w", path, err)
 	}

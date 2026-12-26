@@ -12,12 +12,13 @@ import (
 )
 
 const (
-	sglStatementClosed = "sql: statement is closed"
-	sglWarmTimeout     = 30 * time.Second
+	sglStatementClosed  = "sql: statement is closed"
+	sglStatementForeign = "sql: Tx.Stmt: statement from different database used"
+	sglWarmTimeout      = 30 * time.Second
 )
 
 var (
-	errSglPreparedClosed = errors.New("the prepared statements are closed")
+	ErrSglPreparedClosed = errors.New("sgl: the prepared statements are closed")
 	errSglWarmTimedOut   = errors.New("preparing a statement in the background timed out")
 )
 
@@ -34,15 +35,43 @@ type sglPrepareCall struct {
 	leaderCancelled bool
 }
 
+var sglStatementNames = sync.OnceValue(sglNameStatements)
+
+func sglNameStatements() map[string]string {
+	staticQueries := sglPreparedQueries()
+	names := make(map[string]string, len(staticQueries))
+	for _, query := range staticQueries {
+		names[query.sql] = query.name
+	}
+	return names
+}
+
+type sglFailedContext struct {
+	context.Context
+	err  error
+	done chan struct{}
+}
+
+func (failed sglFailedContext) Done() <-chan struct{} {
+	return failed.done
+}
+
+func (failed sglFailedContext) Err() error {
+	return failed.err
+}
+
 type PreparedDBTX struct {
 	db          *sql.DB
 	stmts       map[string]*sql.Stmt
 	lazy        map[string]string
 	inflight    map[string]*sglPrepareCall
+	waiting     map[string]struct{}
+	queued      []string
 	warming     sync.WaitGroup
 	warmTimeout time.Duration
 	mu          sync.RWMutex
 	closed      bool
+	draining    bool
 }
 
 type PrepareLazyOption func(*PreparedDBTX)
@@ -65,7 +94,7 @@ func (prepared *PreparedDBTX) ExecContext(ctx context.Context, query string, arg
 	}
 	result, execErr := statement.ExecContext(ctx, arguments...)
 	if sglEndedWith(execErr) {
-		return prepared.db.ExecContext(ctx, query, arguments...)
+		return nil, ErrSglPreparedClosed
 	}
 	return result, execErr
 }
@@ -80,19 +109,22 @@ func (prepared *PreparedDBTX) QueryContext(ctx context.Context, query string, ar
 	}
 	rows, queryErr := statement.QueryContext(ctx, arguments...)
 	if sglEndedWith(queryErr) {
-		return prepared.db.QueryContext(ctx, query, arguments...)
+		return nil, ErrSglPreparedClosed
 	}
 	return rows, queryErr
 }
 
 func (prepared *PreparedDBTX) QueryRowContext(ctx context.Context, query string, arguments ...any) *sql.Row {
 	statement, err := prepared.statementFor(ctx, query)
-	if err != nil || statement == nil {
+	if err != nil {
+		return sglFailedRow(ctx, prepared.db, query, err)
+	}
+	if statement == nil {
 		return prepared.db.QueryRowContext(ctx, query, arguments...)
 	}
 	row := statement.QueryRowContext(ctx, arguments...)
 	if sglEndedWith(row.Err()) {
-		return prepared.db.QueryRowContext(ctx, query, arguments...)
+		return sglFailedRow(ctx, prepared.db, query, ErrSglPreparedClosed)
 	}
 	return row
 }
@@ -116,7 +148,7 @@ func (prepared *PreparedDBTX) Close() error {
 	prepared.stmts = make(map[string]*sql.Stmt)
 	for _, call := range prepared.inflight {
 		if call.cancel != nil {
-			call.cancel(errSglPreparedClosed)
+			call.cancel(ErrSglPreparedClosed)
 		}
 	}
 	prepared.mu.Unlock()
@@ -129,24 +161,29 @@ func (prepared *PreparedDBTX) WrapDBTX(inner any) any {
 	if !ok {
 		return inner
 	}
-	return &preparedTx{source: prepared, transaction: transaction, statements: nil, mu: sync.Mutex{}}
-}
-
-func (prepared *PreparedDBTX) lookup(query string) (statement *sql.Stmt, name string, canPrepare bool) {
 	prepared.mu.RLock()
 	defer prepared.mu.RUnlock()
+	return &preparedTx{source: prepared, transaction: transaction, statements: nil, inline: [3]sglBoundStatement{}, mu: sync.Mutex{}, refused: prepared.closed}
+}
+
+func (prepared *PreparedDBTX) lookup(query string) (statement *sql.Stmt, name string, canPrepare bool, err error) {
+	prepared.mu.RLock()
+	defer prepared.mu.RUnlock()
+	if prepared.closed {
+		return nil, "", false, ErrSglPreparedClosed
+	}
 	statement = prepared.stmts[query]
-	if statement != nil || prepared.closed {
-		return statement, "", false
+	if statement != nil {
+		return statement, "", false, nil
 	}
 	name, canPrepare = prepared.lazy[query]
-	return nil, name, canPrepare
+	return nil, name, canPrepare, nil
 }
 
 func (prepared *PreparedDBTX) statementFor(ctx context.Context, query string) (*sql.Stmt, error) {
-	statement, name, canPrepare := prepared.lookup(query)
+	statement, name, canPrepare, err := prepared.lookup(query)
 	if !canPrepare {
-		return statement, nil
+		return statement, err
 	}
 	return prepared.prepareLazyStatement(ctx, query, name)
 }
@@ -156,7 +193,7 @@ func (prepared *PreparedDBTX) prepareLazyStatement(ctx context.Context, query, n
 		prepared.mu.Lock()
 		if prepared.closed {
 			prepared.mu.Unlock()
-			return nil, nil
+			return nil, ErrSglPreparedClosed
 		}
 		if existing := prepared.stmts[query]; existing != nil {
 			prepared.mu.Unlock()
@@ -205,22 +242,54 @@ func (prepared *PreparedDBTX) finishPrepare(ctx context.Context, query, name str
 	return prepared.db.PrepareContext(ctx, query)
 }
 
-func (prepared *PreparedDBTX) warm(ctx context.Context, query string) {
+func (prepared *PreparedDBTX) warm(query string) {
 	prepared.mu.Lock()
 	defer prepared.mu.Unlock()
-	name, lazy := prepared.lazy[query]
-	if prepared.closed || !lazy || prepared.stmts[query] != nil || prepared.inflight[query] != nil {
+	_, waiting := prepared.waiting[query]
+	if prepared.closed || waiting || prepared.inflight[query] != nil {
 		return
 	}
-	detached, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	call := &sglPrepareCall{err: nil, done: make(chan struct{}), stmt: nil, cancel: cancel, leaderCancelled: false}
-	if prepared.inflight == nil {
-		prepared.inflight = make(map[string]*sglPrepareCall)
+	if prepared.waiting == nil {
+		prepared.waiting = make(map[string]struct{})
 	}
-	prepared.inflight[query] = call
-	prepared.warming.Go(func() {
-		prepared.warmStatement(detached, query, name, call)
-	})
+	prepared.waiting[query] = struct{}{}
+	prepared.queued = append(prepared.queued, query)
+	if !prepared.draining {
+		prepared.draining = true
+		prepared.warming.Go(prepared.warmQueued)
+	}
+}
+
+func (prepared *PreparedDBTX) warmQueued() {
+	for {
+		ctx, query, call := prepared.nextQueued()
+		if call == nil {
+			return
+		}
+		prepared.warmStatement(ctx, query, prepared.lazy[query], call)
+	}
+}
+
+func (prepared *PreparedDBTX) nextQueued() (context.Context, string, *sglPrepareCall) {
+	prepared.mu.Lock()
+	defer prepared.mu.Unlock()
+	for len(prepared.queued) > 0 && !prepared.closed {
+		query := prepared.queued[0]
+		prepared.queued = prepared.queued[1:]
+		delete(prepared.waiting, query)
+		if prepared.stmts[query] != nil || prepared.inflight[query] != nil {
+			continue
+		}
+		ctx, cancel := context.WithCancelCause(context.Background())
+		call := &sglPrepareCall{err: nil, done: make(chan struct{}), stmt: nil, cancel: cancel, leaderCancelled: false}
+		if prepared.inflight == nil {
+			prepared.inflight = make(map[string]*sglPrepareCall)
+		}
+		prepared.inflight[query] = call
+		return ctx, query, call
+	}
+	prepared.queued, prepared.waiting, prepared.draining = nil, nil, false
+	return nil, "", nil
 }
 
 func (prepared *PreparedDBTX) warmStatement(ctx context.Context, query, name string, call *sglPrepareCall) {
@@ -251,6 +320,7 @@ func (prepared *PreparedDBTX) completePrepare(query, name string, call *sglPrepa
 		if prepared.closed {
 			discard = statement
 			statement = nil
+			err = ErrSglPreparedClosed
 		} else {
 			prepared.stmts[query] = statement
 		}
@@ -266,19 +336,32 @@ func (prepared *PreparedDBTX) completePrepare(query, name string, call *sglPrepa
 	return statement, err
 }
 
+type sglBoundStatement struct {
+	cached *sql.Stmt
+	bound  *sql.Stmt
+}
+
 type preparedTx struct {
 	source      *PreparedDBTX
 	transaction *sql.Tx
 	statements  map[*sql.Stmt]*sql.Stmt
+	inline      [3]sglBoundStatement
 	mu          sync.Mutex
+	refused     bool
 }
 
 func (bound *preparedTx) ExecContext(ctx context.Context, query string, arguments ...any) (sql.Result, error) {
-	statement := bound.bind(ctx, query)
+	if bound.refused {
+		return nil, ErrSglPreparedClosed
+	}
+	statement, fresh := bound.bind(ctx, query)
 	if statement == nil {
 		return bound.transaction.ExecContext(ctx, query, arguments...)
 	}
 	result, execErr := statement.ExecContext(ctx, arguments...)
+	if fresh && execErr != nil {
+		bound.forget(statement)
+	}
 	if sglEndedWith(execErr) {
 		return bound.transaction.ExecContext(ctx, query, arguments...)
 	}
@@ -286,11 +369,17 @@ func (bound *preparedTx) ExecContext(ctx context.Context, query string, argument
 }
 
 func (bound *preparedTx) QueryContext(ctx context.Context, query string, arguments ...any) (*sql.Rows, error) {
-	statement := bound.bind(ctx, query)
+	if bound.refused {
+		return nil, ErrSglPreparedClosed
+	}
+	statement, fresh := bound.bind(ctx, query)
 	if statement == nil {
 		return bound.transaction.QueryContext(ctx, query, arguments...)
 	}
 	rows, queryErr := statement.QueryContext(ctx, arguments...)
+	if fresh && queryErr != nil {
+		bound.forget(statement)
+	}
 	if sglEndedWith(queryErr) {
 		return bound.transaction.QueryContext(ctx, query, arguments...)
 	}
@@ -298,51 +387,94 @@ func (bound *preparedTx) QueryContext(ctx context.Context, query string, argumen
 }
 
 func (bound *preparedTx) QueryRowContext(ctx context.Context, query string, arguments ...any) *sql.Row {
-	statement := bound.bind(ctx, query)
+	if bound.refused {
+		return sglFailedRow(ctx, bound.source.db, query, ErrSglPreparedClosed)
+	}
+	statement, fresh := bound.bind(ctx, query)
 	if statement == nil {
 		return bound.transaction.QueryRowContext(ctx, query, arguments...)
 	}
 	row := statement.QueryRowContext(ctx, arguments...)
+	if fresh && row.Err() != nil {
+		bound.forget(statement)
+	}
 	if sglEndedWith(row.Err()) {
 		return bound.transaction.QueryRowContext(ctx, query, arguments...)
 	}
 	return row
 }
 
-func (bound *preparedTx) bind(ctx context.Context, query string) *sql.Stmt {
-	cached, _, canPrepare := bound.source.lookup(query)
+func (bound *preparedTx) bind(ctx context.Context, query string) (statement *sql.Stmt, fresh bool) {
+	cached, _, canPrepare, _ := bound.source.lookup(query)
 	if cached != nil {
 		return bound.bindCached(ctx, cached)
 	}
 	if canPrepare {
-		bound.source.warm(ctx, query)
+		bound.source.warm(query)
 	}
-	return nil
+	return nil, false
 }
 
-func (bound *preparedTx) bindCached(ctx context.Context, cached *sql.Stmt) *sql.Stmt {
+func (bound *preparedTx) bindCached(ctx context.Context, cached *sql.Stmt) (statement *sql.Stmt, fresh bool) {
 	bound.mu.Lock()
-	transactional, found := bound.statements[cached]
+	transactional, found := bound.find(cached)
 	bound.mu.Unlock()
 	if found {
-		return transactional
+		return transactional, false
 	}
 
-	fresh := bound.transaction.StmtContext(ctx, cached)
+	created := bound.transaction.StmtContext(ctx, cached)
 	bound.mu.Lock()
-	transactional, found = bound.statements[cached]
+	transactional, found = bound.find(cached)
 	if !found {
-		if bound.statements == nil {
-			bound.statements = make(map[*sql.Stmt]*sql.Stmt)
-		}
-		bound.statements[cached] = fresh
+		bound.remember(cached, created)
 	}
 	bound.mu.Unlock()
 	if found {
-		_ = fresh.Close()
-		return transactional
+		_ = created.Close()
+		return transactional, false
 	}
-	return fresh
+	return created, true
+}
+
+func (bound *preparedTx) find(cached *sql.Stmt) (*sql.Stmt, bool) {
+	for _, entry := range bound.inline {
+		if entry.cached == cached {
+			return entry.bound, true
+		}
+	}
+	statement, found := bound.statements[cached]
+	return statement, found
+}
+
+func (bound *preparedTx) remember(cached, fresh *sql.Stmt) {
+	for index := range bound.inline {
+		if bound.inline[index].cached == nil {
+			bound.inline[index] = sglBoundStatement{cached: cached, bound: fresh}
+			return
+		}
+	}
+	if bound.statements == nil {
+		bound.statements = make(map[*sql.Stmt]*sql.Stmt)
+	}
+	bound.statements[cached] = fresh
+}
+
+func (bound *preparedTx) forget(statement *sql.Stmt) {
+	bound.mu.Lock()
+	defer bound.mu.Unlock()
+	for index := range bound.inline {
+		if bound.inline[index].bound == statement {
+			bound.inline[index] = sglBoundStatement{}
+			return
+		}
+	}
+	for cached, remembered := range bound.statements {
+		if remembered == statement {
+			delete(bound.statements, cached)
+			return
+		}
+	}
 }
 
 func Prepare(ctx context.Context, db *sql.DB) (*PreparedDBTX, error) {
@@ -355,16 +487,11 @@ func Prepare(ctx context.Context, db *sql.DB) (*PreparedDBTX, error) {
 		}
 		stmts[query.sql] = statement
 	}
-	return &PreparedDBTX{db: db, stmts: stmts, lazy: nil, inflight: nil, warming: sync.WaitGroup{}, warmTimeout: sglWarmTimeout, mu: sync.RWMutex{}, closed: false}, nil
+	return &PreparedDBTX{db: db, stmts: stmts, lazy: nil, inflight: nil, waiting: nil, queued: nil, warming: sync.WaitGroup{}, warmTimeout: sglWarmTimeout, mu: sync.RWMutex{}, closed: false, draining: false}, nil
 }
 
 func PrepareLazy(db *sql.DB, options ...PrepareLazyOption) *PreparedDBTX {
-	staticQueries := sglPreparedQueries()
-	lazy := make(map[string]string, len(staticQueries))
-	for _, query := range staticQueries {
-		lazy[query.sql] = query.name
-	}
-	prepared := &PreparedDBTX{db: db, stmts: make(map[string]*sql.Stmt), lazy: lazy, inflight: nil, warming: sync.WaitGroup{}, warmTimeout: sglWarmTimeout, mu: sync.RWMutex{}, closed: false}
+	prepared := &PreparedDBTX{db: db, stmts: make(map[string]*sql.Stmt), lazy: sglStatementNames(), inflight: nil, waiting: nil, queued: nil, warming: sync.WaitGroup{}, warmTimeout: sglWarmTimeout, mu: sync.RWMutex{}, closed: false, draining: false}
 	for _, option := range options {
 		if option != nil {
 			option(prepared)
@@ -388,5 +515,11 @@ func sglCloseStatements(stmts map[string]*sql.Stmt) error {
 }
 
 func sglEndedWith(err error) bool {
-	return err != nil && err.Error() == sglStatementClosed
+	return err != nil && (err.Error() == sglStatementClosed || err.Error() == sglStatementForeign)
+}
+
+func sglFailedRow(ctx context.Context, db *sql.DB, query string, err error) *sql.Row {
+	failed := sglFailedContext{Context: ctx, err: err, done: make(chan struct{})}
+	close(failed.done)
+	return db.QueryRowContext(failed, query)
 }

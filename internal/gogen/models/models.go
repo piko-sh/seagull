@@ -196,7 +196,7 @@ func buildModelStruct(table *sqlmodel.Table, model *emit.ModelNaming, request *e
 			Tag:   goast.TagLiteral(emitkit.TagForType(tags[len(fields)], goType)),
 		})
 	}
-	declaration := goastutil.GenDeclType(model.Type, goastutil.StructType(fields...))
+	declaration := goast.StructDecl(model.Type, fields, style.AlignFields)
 	declaration.Doc = documentation(style, table.Comment)
 	return declaration
 }

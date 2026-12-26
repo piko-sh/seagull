@@ -21,6 +21,7 @@ package postgres
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/dialect/dialectkit"
@@ -39,16 +40,13 @@ const (
 )
 
 var (
-	// operandOpeningKeywords lists the keywords an operand follows, so a ? written after one
-	// stands where a parameter would rather than between the two operands of the jsonb key
-	// test.
-	operandOpeningKeywords = map[string]struct{}{
-		keywordSELECT: {}, keywordWHERE: {}, keywordAND: {}, "OR": {}, keywordNOT: {}, keywordON: {}, keywordSET: {},
-		keywordVALUES: {}, keywordLIMIT: {}, keywordOFFSET: {}, keywordFETCH: {}, "FIRST": {}, "NEXT": {},
-		"WHEN": {}, "THEN": {}, "ELSE": {}, "CASE": {}, keywordBY: {}, "IN": {}, "IS": {}, "LIKE": {}, "ILIKE": {},
-		"BETWEEN": {}, keywordHAVING: {}, keywordRETURNING: {}, "ANY": {}, keywordALL: {}, "SOME": {},
-		"DISTINCT": {}, keywordFROM: {}, "TO": {},
-	}
+	// signedOperandKeywords lists the words PostgreSQL reserves, beside those every dialect
+	// does, that an operand and its sign follow.
+	signedOperandKeywords = []string{keywordOFFSET, keywordFETCH, keywordRETURNING, "ILIKE", "ANY", "SOME"}
+
+	// operandKeywords lists the other words an operand follows, which may also name a column
+	// or take no sign.
+	operandKeywords = []string{keywordSET, keywordVALUES, "FIRST", "NEXT", keywordBY, "BETWEEN"}
 )
 
 // foreignPlaceholderWarnings flags @name and operand-position question marks that
@@ -122,8 +120,11 @@ func writesName(candidate token, after int) bool {
 	return candidate.Kind == tokenIdentifier && !candidate.Quoted && candidate.Start == after
 }
 
-// endsOperand reports whether a token ends an operand. Such a token is a name other than
-// a keyword an operand follows, a literal, a parameter or a closing bracket.
+// endsOperand reports whether a token ends an operand.
+//
+// Such a token is a name other than a keyword an operand follows, a literal, a parameter
+// or a closing bracket. A ? written after any other token stands where a parameter would
+// rather than between the two operands of the jsonb key test.
 //
 // Takes candidate (token) which is the token.
 //
@@ -134,8 +135,9 @@ func endsOperand(candidate token) bool {
 		if candidate.Quoted {
 			return true
 		}
-		_, opensOperand := operandOpeningKeywords[candidate.Keyword(tokenIdentifier)]
-		return !opensOperand
+		keyword := candidate.Keyword(tokenIdentifier)
+		return !dialectkit.OpensOperand(keyword) && !slices.Contains(signedOperandKeywords, keyword) &&
+			!slices.Contains(operandKeywords, keyword)
 	case tokenString, tokenEscapeString, tokenDollarString, tokenBitString, tokenNumber, tokenRightParen,
 		tokenRightBracket, tokenDollarParam, tokenNamedParam:
 		return true

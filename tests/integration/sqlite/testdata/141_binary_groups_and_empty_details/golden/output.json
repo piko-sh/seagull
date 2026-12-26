@@ -1,0 +1,147 @@
+{
+  "folders": [
+    {
+      "digest": "AP8=",
+      "name": "first",
+      "notes": [
+        {
+          "body": "untitled",
+          "id": 1,
+          "title": null
+        },
+        {
+          "body": null,
+          "id": 2,
+          "title": null
+        },
+        {
+          "body": null,
+          "id": 3,
+          "title": "titled"
+        }
+      ]
+    },
+    {
+      "digest": "AQ==",
+      "name": "second",
+      "notes": null
+    }
+  ],
+  "found": [
+    true,
+    false,
+    false
+  ],
+  "notes": [
+    {
+      "name": "first",
+      "notes": {
+        "id": 1,
+        "title": null
+      }
+    },
+    {
+      "name": "first",
+      "notes": {
+        "id": 2,
+        "title": null
+      }
+    },
+    {
+      "name": "first",
+      "notes": {
+        "id": 3,
+        "title": "titled"
+      }
+    },
+    {
+      "name": "second",
+      "notes": null
+    }
+  ],
+  "regions": [
+    {
+      "region": "north",
+      "stops": [
+        {
+          "id": 10
+        },
+        {
+          "id": 30
+        }
+      ]
+    },
+    {
+      "region": null,
+      "stops": [
+        {
+          "id": 20
+        },
+        {
+          "id": 40
+        }
+      ]
+    },
+    {
+      "region": "south",
+      "stops": [
+        {
+          "id": 50
+        }
+      ]
+    }
+  ],
+  "seals": [
+    {
+      "seal": "0a",
+      "stops": [
+        {
+          "id": 10
+        },
+        {
+          "id": 30
+        }
+      ]
+    },
+    {
+      "seal": "NULL",
+      "stops": [
+        {
+          "id": 20
+        },
+        {
+          "id": 50
+        }
+      ]
+    },
+    {
+      "seal": "",
+      "stops": [
+        {
+          "id": 40
+        }
+      ]
+    }
+  ],
+  "texts": [
+    {
+      "digest": "AP8=",
+      "name": "first",
+      "notes": [
+        {
+          "body": "untitled",
+          "title": null
+        },
+        {
+          "body": null,
+          "title": "titled"
+        }
+      ]
+    },
+    {
+      "digest": "AQ==",
+      "name": "second",
+      "notes": null
+    }
+  ]
+}

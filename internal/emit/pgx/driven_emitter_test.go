@@ -122,7 +122,7 @@ func requireTypeChecks(t *testing.T, files []gomodel.GeneratedFile) {
 }
 
 func TestPgxEmitQuerier(t *testing.T) {
-	result, err := emitkit.Querier("testpkg", pgxQuerier, false, nil)
+	result, err := emitkit.Querier("testpkg", pgxQuerier, "sgl", false, nil)
 	require.NoError(t, err)
 
 	source := string(result.Content)
@@ -139,7 +139,7 @@ func TestPgxEmitQuerier(t *testing.T) {
 }
 
 func TestPgxEmitQuerierNoDatabaseSQL(t *testing.T) {
-	result, err := emitkit.Querier("testpkg", pgxQuerier, false, nil)
+	result, err := emitkit.Querier("testpkg", pgxQuerier, "sgl", false, nil)
 	require.NoError(t, err)
 
 	source := string(result.Content)

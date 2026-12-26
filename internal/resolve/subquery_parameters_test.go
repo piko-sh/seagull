@@ -140,3 +140,60 @@ func TestAParameterASubqueryCannotTypeIsLeftToTheFlatPassAndReportedOnce(t *test
 		})
 	}
 }
+
+func TestAParameterOnlyAnotherArmHoldsIsTypedFromThatArm(t *testing.T) {
+	t.Parallel()
+
+	integer := sqlmodel.SQLType{EngineName: "int4", Category: sqlmodel.TypeCategoryInteger}
+	text := sqlmodel.SQLType{EngineName: "text", Category: sqlmodel.TypeCategoryText}
+	catalogue := fakedialect.NewCatalogue("public")
+	catalogue.Schemas["public"].Tables["berths"] = fakedialect.NewTable("berths", sqlmodel.Column{Name: "id", SQLType: integer})
+	catalogue.Schemas["public"].Tables["moorings"] = fakedialect.NewTable("moorings",
+		sqlmodel.Column{Name: "id", SQLType: integer}, sqlmodel.Column{Name: "holder", SQLType: text, Nullable: true})
+	catalogue.Schemas["public"].Tables["anchors"] = fakedialect.NewTable("anchors", sqlmodel.Column{Name: "holder", SQLType: integer})
+
+	reference := ast.RawParameterReference{Number: 1, Context: sqlmodel.ParameterContextComparison, ColumnReference: &ast.ColumnReference{ColumnName: "holder"}}
+	identifier := []ast.RawOutputColumn{{Name: "id", ColumnName: "id"}}
+	union := func() *ast.RawQueryAnalysis {
+		return &ast.RawQueryAnalysis{
+			FromTables:    []ast.TableReference{{Name: "berths"}},
+			OutputColumns: identifier,
+			CompoundBranches: []ast.RawCompoundBranch{{Operator: ast.CompoundUnionAll, Query: &ast.RawQueryAnalysis{
+				FromTables:    []ast.TableReference{{Name: "moorings"}},
+				OutputColumns: identifier,
+				ClauseExpressions: []ast.ClauseExpression{{
+					Clause:     ast.ClauseWhere,
+					Expression: &ast.ComparisonExpression{Operator: "=", Left: column("holder"), Right: parameter(1)},
+				}},
+				ParameterReferences: []ast.RawParameterReference{reference},
+			}}},
+			ParameterReferences: []ast.RawParameterReference{reference},
+		}
+	}
+	testCases := []struct {
+		query *ast.RawQueryAnalysis
+		name  string
+	}{
+		{name: "of the statement", query: union()},
+		{name: "of a derived table", query: &ast.RawQueryAnalysis{
+			RawDerivedTables:    []ast.RawDerivedTableReference{{Alias: "d", JoinKind: ast.JoinInner, InnerQuery: union()}},
+			OutputColumns:       identifier,
+			ParameterReferences: []ast.RawParameterReference{reference},
+		}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			builder := NewCatalogueScopeBuilder(&fakedialect.Engine{}, catalogue)
+			scope := builder.TypeResolver.NewRootScope(ScopeKindQuery)
+			require.Empty(t, builder.BuildQueryScope(t.Context(), testCase.query, scope))
+			parameters, problems := builder.TypeResolver.ResolveParameters(t.Context(), testCase.query, scope, nil)
+
+			require.Empty(t, problems)
+			require.Len(t, parameters, 1)
+			require.Equal(t, sqlmodel.TypeCategoryText, parameters[0].SQLType.Category)
+			require.False(t, parameters[0].Nullable)
+		})
+	}
+}

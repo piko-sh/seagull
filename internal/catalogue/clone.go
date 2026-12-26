@@ -167,6 +167,7 @@ func cloneFunction(function *sqlmodel.Function) *sqlmodel.Function {
 		argument.Type = cloneSQLType(argument.Type)
 		return argument
 	})
+	copied.ArgumentReadings = cloneValues(function.ArgumentReadings, cloneArgumentReading)
 	return &copied
 }
 
@@ -219,6 +220,16 @@ func cloneColumn(column *sqlmodel.Column) sqlmodel.Column {
 // Returns sqlmodel.SQLType which is the copy.
 func cloneSQLType(sqlType sqlmodel.SQLType) sqlmodel.SQLType {
 	return cloneSQLTypeAt(sqlType, 0)
+}
+
+// cloneArgumentReading returns a deep copy of how a function reads an argument.
+//
+// Takes reading (sqlmodel.ArgumentReading) which is the reading to copy.
+//
+// Returns sqlmodel.ArgumentReading which is the copy.
+func cloneArgumentReading(reading sqlmodel.ArgumentReading) sqlmodel.ArgumentReading {
+	reading.Type = cloneSQLType(reading.Type)
+	return reading
 }
 
 // cloneSQLTypeAt copies a SQL type nested depth levels deep.

@@ -180,9 +180,34 @@ func EncodesJSONDocument(resolver gomodel.GoTypeResolver, parameter *sqlmodel.Qu
 //
 // Returns bool which is true for string, []byte and pointers to them.
 func HoldsTextOrBytes(goType gomodel.GoType) bool {
+	return HoldsBytes(goType) ||
+		goType.Package == "" && goType.Composite == nil && (goType.Name == "string" || goType.Name == "*string")
+}
+
+// StandardNull reads the type that database/sql's own sql.Null[T] holds.
+//
+// Takes goType (gomodel.GoType) which is the Go type.
+//
+// Returns gomodel.GoType which is T.
+// Returns bool which is false for any other type.
+func StandardNull(goType gomodel.GoType) (gomodel.GoType, bool) {
+	instance := goType.Composite
+	if goType.Name != "" || instance == nil || instance.Kind != gomodel.GoCompositeInstance || instance.Value == nil ||
+		len(instance.Arguments) != 1 || instance.Value.Package != "database/sql" || instance.Value.Name != gomodel.NullTypeName {
+		return gomodel.GoType{}, false
+	}
+	return instance.Arguments[0], true
+}
+
+// HoldsBytes reports whether a Go type is Go's own byte slice or a pointer to one.
+//
+// Takes goType (gomodel.GoType) which is the Go type.
+//
+// Returns bool which is true for []byte, []uint8 and pointers to them.
+func HoldsBytes(goType gomodel.GoType) bool {
 	if goType.Package != "" || goType.Composite != nil {
 		return false
 	}
 	name := strings.TrimPrefix(goType.Name, "*")
-	return name == "string" || name == "[]byte" || name == "[]uint8"
+	return name == "[]byte" || name == "[]uint8"
 }

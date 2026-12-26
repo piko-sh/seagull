@@ -247,6 +247,10 @@ type Go struct {
 	// model rather than a Row struct of the query's own.
 	ReuseModels bool `json:"reuse_models,omitempty" yaml:"reuse_models,omitempty"`
 
+	// AlignFields orders the fields of generated structs so that they usually take less
+	// memory, rather than as the SQL orders its columns.
+	AlignFields bool `json:"align_fields,omitempty" yaml:"align_fields,omitempty"`
+
 	// WrapErrors wraps every error a generated method returns with a label naming the
 	// method, so an error says which query met it while errors.Is and errors.As still find
 	// the error beneath, such as sql.ErrNoRows.

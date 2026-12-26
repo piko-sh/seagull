@@ -181,7 +181,7 @@ func ResultsDeclaration(emission *gogen.PackagePlan, name, row string) ast.Stmt 
 // Returns ast.Stmt which iterates rows and appends each decoded result.
 func CollectRows(emission *gogen.PackagePlan, query *gogen.Query, results string, limit ast.Expr) ast.Stmt {
 	return ScanRows(emission, query, resultCapacity(query, results, limit), func(scan Scan, call *ast.CallExpr) []ast.Stmt {
-		return rowsScanLoop(query, scan, call, scan.appendRow(query, results, emission.Driver.Connection.DirectRowStore))
+		return rowsScanLoop(emission, query, scan, call, scan.appendRow(query, results, emission.Driver.Connection.DirectRowStore))
 	})
 }
 
@@ -393,7 +393,7 @@ func OneRowBody(emission *gogen.PackagePlan, query *gogen.Query, queryRowCall as
 	zero := zeroRow(query.Naming.Row)
 	failure := goastutil.ReturnStmt(zero, goastutil.CachedIdent(goast.IdentErr))
 	statements := scanOneStatements(emission, query, queryRowCall, failure, BuildErrCheck(zero))
-	statements = append(statements, BuildEmbedNilCheckStatements(query)...)
+	statements = append(statements, BuildEmbedNilCheckStatements(emission.Request.Catalogue, query)...)
 	return append(statements, goastutil.ReturnStmt(scannedRow(emission), goastutil.CachedIdent(goast.IdentNil)))
 }
 
@@ -504,7 +504,7 @@ func buildOptionalOneMethod(emission *gogen.PackagePlan, query *gogen.Query, pre
 	failure := goastutil.ReturnStmt(zeroRow(row), goastutil.CachedIdent(identFalse), goastutil.CachedIdent(goast.IdentErr))
 	statements = append(statements, scanOneStatements(emission, query, queryRowCall, failure, noRows,
 		BuildErrCheck(zeroRow(row), goastutil.CachedIdent(identFalse)))...)
-	statements = append(statements, BuildEmbedNilCheckStatements(query)...)
+	statements = append(statements, BuildEmbedNilCheckStatements(emission.Request.Catalogue, query)...)
 	statements = append(statements,
 		goastutil.ReturnStmt(scannedRow(emission), goastutil.CachedIdent(identTrue), goastutil.CachedIdent(goast.IdentNil)),
 	)
@@ -548,13 +548,14 @@ func closeRows() ast.Stmt {
 // rowsScanLoop constructs the inner loop body that declares a row variable, scans into
 // it, and appends to results.
 //
+// Takes emission (*gogen.PackagePlan) which supplies the declared columns.
 // Takes query (*gogen.Query) which is the query.
 // Takes scan (Scan) which describes scan destinations and conversions.
 // Takes call (*ast.CallExpr) which is the rows.Scan call to emit.
 // Takes collect (ast.Stmt) which stores the completed row in the result slice.
 //
 // Returns []ast.Stmt which contains the loop body statements.
-func rowsScanLoop(query *gogen.Query, scan Scan, call *ast.CallExpr, collect ast.Stmt) []ast.Stmt {
+func rowsScanLoop(emission *gogen.PackagePlan, query *gogen.Query, scan Scan, call *ast.CallExpr, collect ast.Stmt) []ast.Stmt {
 	statements := make([]ast.Stmt, 0, 2+len(scan.Conversions)+len(scan.Checked))
 	statements = append(statements, goastutil.IfStmt(
 		rowAssignment(goastutil.CachedIdent(goast.IdentErr), token.DEFINE, call),
@@ -567,7 +568,7 @@ func rowsScanLoop(query *gogen.Query, scan Scan, call *ast.CallExpr, collect ast
 		statements = append(statements, scan.CheckedConversions(failure)...)
 	}
 	if !scan.embedsFinal {
-		statements = append(statements, BuildEmbedNilCheckStatements(query)...)
+		statements = append(statements, BuildEmbedNilCheckStatements(emission.Request.Catalogue, query)...)
 	}
 	return append(statements, collect)
 }

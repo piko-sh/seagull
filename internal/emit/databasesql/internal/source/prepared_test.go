@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -265,14 +266,14 @@ func countEvents(t *testing.T, fake *fakeDatabase, wanted ...string) []int {
 }
 
 func cachedStatement(prepared *PreparedDBTX, query string) *sql.Stmt {
-	statement, _, _ := prepared.lookup(query)
+	statement, _, _, _ := prepared.lookup(query)
 	return statement
 }
 
 type waitingContext struct {
 	context.Context
 	waiting chan struct{}
-	once sync.Once
+	once    sync.Once
 }
 
 func (waiting *waitingContext) Done() <-chan struct{} {
@@ -282,14 +283,15 @@ func (waiting *waitingContext) Done() <-chan struct{} {
 
 func useStaticQueries(t *testing.T, queries ...string) {
 	t.Helper()
-	original := sglStaticQueries
+	original, names := sglStaticQueries, sglStatementNames
 	t.Cleanup(func() {
-		sglStaticQueries = original
+		sglStaticQueries, sglStatementNames = original, names
 	})
 	sglStaticQueries = make([]sglStaticQuery, len(queries))
 	for index, query := range queries {
 		sglStaticQueries[index] = sglStaticQuery{name: fmt.Sprintf("Query%d", index), sql: query}
 	}
+	sglStatementNames = sync.OnceValue(sglNameStatements)
 }
 
 func runEveryRoute(t *testing.T, runner queryRunner, query string) {
@@ -512,22 +514,23 @@ func TestPreparedDBTXPingContextPingsTheDatabase(t *testing.T) {
 	require.Equal(t, []string{"ping"}, fake.recorded())
 }
 
-func TestPreparedDBTXCloseClosesItsStatementsAndRunsTheirQueriesDirectlyAfterwards(t *testing.T) {
+func TestPreparedDBTXCloseClosesItsStatementsAndFailsLaterCalls(t *testing.T) {
 	t.Parallel()
 
 	database, fake := openFakeDatabase(t, "")
 	prepared := prepareStatically(t, database, staticQuery)
 
 	require.NoError(t, prepared.Close())
-	_, err := prepared.ExecContext(t.Context(), staticQuery, 7)
-	require.NoError(t, err)
+	for _, query := range []string{staticQuery, dynamicQuery} {
+		_, err := prepared.ExecContext(t.Context(), query, 7)
+		require.ErrorIs(t, err, ErrSglPreparedClosed)
+		_, err = prepared.QueryContext(t.Context(), query, 7)
+		require.ErrorIs(t, err, ErrSglPreparedClosed)
+		require.ErrorIs(t, prepared.QueryRowContext(t.Context(), query, 7).Err(), ErrSglPreparedClosed)
+	}
 	require.NoError(t, prepared.Close())
 
-	require.Equal(t, []string{
-		"prepare " + staticQuery,
-		"close " + staticQuery,
-		"direct exec " + staticQuery + " [7]",
-	}, fake.recorded())
+	require.Equal(t, []string{"prepare " + staticQuery, "close " + staticQuery}, fake.recorded())
 }
 
 func TestPreparedTransactionPreservesDoneErrorsAfterWarmCalls(t *testing.T) {
@@ -564,7 +567,9 @@ func TestPreparedTransactionBindsEachStatementOnce(t *testing.T) {
 	require.True(t, ok)
 	runEveryRoute(t, bound, staticQuery)
 	runEveryRoute(t, bound, staticQuery)
-	require.Len(t, bound.statements, 1)
+	require.Nil(t, bound.statements, "a short transaction needs no map")
+	require.NotNil(t, bound.inline[0].bound)
+	require.Nil(t, bound.inline[1].bound)
 }
 
 func BenchmarkPreparedTransactionExec(b *testing.B) {
@@ -901,13 +906,9 @@ func TestPrepareLazyCloseConcurrentWithInFlightPrepareLeaksNoStatement(t *testin
 	close(release)
 	wg.Wait()
 
-	require.NoError(t, <-execErr)
+	require.ErrorIs(t, <-execErr, ErrSglPreparedClosed)
 	require.Nil(t, cachedStatement(prepared, staticQuery))
-	require.Equal(t, []string{
-		"prepare " + staticQuery,
-		"close " + staticQuery,
-		"direct exec " + staticQuery + " [7]",
-	}, fake.recorded())
+	require.Equal(t, []string{"prepare " + staticQuery, "close " + staticQuery}, fake.recorded())
 }
 
 func TestPrepareLazyCloseIsIdempotentAndRefusesFurtherLazyPrepares(t *testing.T) {
@@ -927,8 +928,10 @@ func TestPrepareLazyCloseIsIdempotentAndRefusesFurtherLazyPrepares(t *testing.T)
 	require.NoError(t, prepared.Close())
 	require.NoError(t, prepared.Close(), "a second close must be idempotent")
 
-	runEveryRoute(t, prepared, staticQuery)
-	runEveryRoute(t, prepared, thirdStatic)
+	for _, query := range []string{staticQuery, thirdStatic} {
+		_, err = prepared.ExecContext(t.Context(), query, 3)
+		require.ErrorIs(t, err, ErrSglPreparedClosed)
+	}
 
 	var prepareEvents, closeEvents []string
 	for _, event := range fake.recorded() {
@@ -988,7 +991,9 @@ func TestPrepareLazyRunsAColdQueryDirectlyInATransactionAndPreparesItInTheBackgr
 	runEveryRoute(t, bound, staticQuery)
 	runEveryRoute(t, bound, coldStatic)
 	runEveryRoute(t, bound, dynamicQuery)
-	require.Len(t, bound.statements, 1)
+	require.Nil(t, bound.statements, "a short transaction needs no map")
+	require.NotNil(t, bound.inline[0].bound)
+	require.Nil(t, bound.inline[1].bound)
 	require.Contains(t, fake.recorded(), "direct exec "+coldStatic+" [7]", "a cold query runs directly on the transaction")
 	require.NoError(t, transaction.Commit())
 
@@ -1004,12 +1009,6 @@ func TestPrepareLazyRunsAColdQueryDirectlyInATransactionAndPreparesItInTheBackgr
 	}
 
 	require.NoError(t, prepared.Close())
-	secondTx, err := prepared.BeginTx(t.Context(), nil)
-	require.NoError(t, err)
-	secondBound, ok := prepared.WrapDBTX(secondTx).(*preparedTx)
-	require.True(t, ok)
-	runEveryRoute(t, secondBound, coldStatic)
-	require.NoError(t, secondTx.Rollback())
 	require.Equal(t, []int{1}, countEvents(t, fake, "prepare "+coldStatic), "the cold query is prepared once, in the background")
 }
 
@@ -1037,7 +1036,7 @@ func TestPrepareLazyCloseCancelsABackgroundPreparationAndWaitsForIt(t *testing.T
 	<-started
 
 	require.NoError(t, prepared.Close())
-	require.ErrorIs(t, cause.Load().(error), errSglPreparedClosed)
+	require.ErrorIs(t, cause.Load().(error), ErrSglPreparedClosed)
 	require.Nil(t, cachedStatement(prepared, staticQuery))
 	require.Empty(t, prepared.inflight)
 	require.NoError(t, transaction.Rollback())
@@ -1101,4 +1100,214 @@ func TestPrepareLazyBackgroundPreparationSurvivesADriverPanic(t *testing.T) {
 	_, err = prepared.ExecContext(t.Context(), staticQuery, 2)
 	require.NoError(t, err)
 	require.NotNil(t, cachedStatement(prepared, staticQuery))
+}
+
+type requestKey struct{}
+
+func beginBound(t *testing.T, prepared *PreparedDBTX, database *sql.DB) (*preparedTx, *sql.Tx) {
+	t.Helper()
+	transaction, err := database.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = transaction.Rollback() })
+	bound, ok := prepared.WrapDBTX(transaction).(*preparedTx)
+	require.True(t, ok)
+	return bound, transaction
+}
+
+func TestPreparedTransactionBindsAgainAfterACancelledCall(t *testing.T) {
+	t.Parallel()
+
+	calls := []struct {
+		name string
+		run  func(ctx context.Context, runner queryRunner) error
+	}{
+		{name: "exec", run: func(ctx context.Context, runner queryRunner) error {
+			_, err := runner.ExecContext(ctx, staticQuery, 7)
+			return err
+		}},
+		{name: "query", run: func(ctx context.Context, runner queryRunner) error {
+			rows, err := runner.QueryContext(ctx, staticQuery, 7)
+			if err != nil {
+				return err
+			}
+			return rows.Close()
+		}},
+		{name: "query row", run: func(ctx context.Context, runner queryRunner) error {
+			var id int64
+			return runner.QueryRowContext(ctx, staticQuery, 7).Scan(&id)
+		}},
+	}
+	for _, call := range calls {
+		t.Run(call.name, func(t *testing.T) {
+			t.Parallel()
+
+			database, fake := openFakeDatabase(t, "")
+			bound, _ := beginBound(t, prepareStatically(t, database, staticQuery), database)
+			cancelled, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			require.ErrorIs(t, call.run(cancelled, bound), context.Canceled)
+			require.NoError(t, call.run(t.Context(), bound))
+			require.Contains(t, fake.recorded()[len(fake.recorded())-1], "statement ")
+		})
+	}
+}
+
+func TestPreparedTransactionOfAnotherPoolRunsUnprepared(t *testing.T) {
+	t.Parallel()
+
+	database, _ := openFakeDatabase(t, "")
+	other, fake := openFakeDatabase(t, "")
+	bound, _ := beginBound(t, prepareStatically(t, database, staticQuery), other)
+
+	runEveryRoute(t, bound, staticQuery)
+
+	require.Equal(t, []string{
+		"begin read-only=false",
+		"direct exec " + staticQuery + " [7]",
+		"direct query " + staticQuery + " [8]",
+		"direct query " + staticQuery + " [9]",
+	}, fake.recorded())
+}
+
+func TestPreparedTransactionKeepsStatementsPastTheInlineOnes(t *testing.T) {
+	t.Parallel()
+
+	queries := make([]string, 5)
+	for index := range queries {
+		queries[index] = fmt.Sprintf("SELECT id FROM boats WHERE berth = %d", index)
+	}
+	database, _ := openFakeDatabase(t, "")
+	prepared := prepareStatically(t, database, queries...)
+	bound, _ := beginBound(t, prepared, database)
+	first := make([]*sql.Stmt, len(queries))
+	for index, query := range queries {
+		var fresh bool
+		first[index], fresh = bound.bind(t.Context(), query)
+		require.NotNil(t, first[index])
+		require.True(t, fresh)
+	}
+	require.Len(t, bound.statements, len(queries)-len(bound.inline))
+	for index, query := range queries {
+		again, fresh := bound.bind(t.Context(), query)
+		require.Same(t, first[index], again)
+		require.False(t, fresh)
+	}
+
+	for _, forgotten := range []int{0, 4} {
+		bound.forget(first[forgotten])
+		again, fresh := bound.bind(t.Context(), queries[forgotten])
+		require.NotSame(t, first[forgotten], again)
+		require.True(t, fresh)
+	}
+	for _, kept := range []int{1, 2, 3} {
+		again, _ := bound.bind(t.Context(), queries[kept])
+		require.Same(t, first[kept], again)
+	}
+}
+
+func TestPreparedTransactionFinishesAfterTheWrapperCloses(t *testing.T) {
+	t.Parallel()
+
+	database, _ := openFakeDatabase(t, "")
+	prepared := prepareStatically(t, database, staticQuery)
+	bound, transaction := beginBound(t, prepared, database)
+	require.NoError(t, prepared.Close())
+
+	runEveryRoute(t, bound, staticQuery)
+	require.NoError(t, transaction.Commit())
+}
+
+func TestPreparedRefusesATransactionWrappedAfterItCloses(t *testing.T) {
+	t.Parallel()
+
+	database, _ := openFakeDatabase(t, "")
+	prepared := prepareStatically(t, database, staticQuery)
+	require.NoError(t, prepared.Close())
+	bound, transaction := beginBound(t, prepared, database)
+
+	_, err := bound.ExecContext(t.Context(), staticQuery, 7)
+	require.ErrorIs(t, err, ErrSglPreparedClosed)
+	rows, err := bound.QueryContext(t.Context(), staticQuery, 8)
+	require.ErrorIs(t, err, ErrSglPreparedClosed)
+	require.Nil(t, rows)
+	require.ErrorIs(t, bound.QueryRowContext(t.Context(), staticQuery, 9).Err(), ErrSglPreparedClosed)
+	require.NoError(t, transaction.Rollback())
+}
+
+func TestPrepareLazyWarmsColdQueriesWithOneGoroutine(t *testing.T) {
+	queries := make([]string, 40)
+	for index := range queries {
+		queries[index] = fmt.Sprintf("SELECT id FROM boats WHERE berth = %d", index)
+	}
+	useStaticQueries(t, queries...)
+	database, _ := openFakeDatabase(t, "")
+	prepared := PrepareLazy(database)
+	bound, transaction := beginBound(t, prepared, database)
+	before := runtime.NumGoroutine()
+
+	for _, query := range queries {
+		_, err := bound.ExecContext(t.Context(), query, 7)
+		require.NoError(t, err)
+	}
+
+	require.LessOrEqual(t, runtime.NumGoroutine(), before+1)
+	require.NoError(t, transaction.Commit())
+	require.Eventually(t, func() bool {
+		for _, query := range queries {
+			if cachedStatement(prepared, query) == nil {
+				return false
+			}
+		}
+		return true
+	}, 5*time.Second, time.Millisecond, "every queued statement is prepared")
+	require.NoError(t, prepared.Close())
+}
+
+func TestPrepareLazyWarmsWithoutTheValuesOfTheRequest(t *testing.T) {
+	useStaticQueries(t, staticQuery)
+	database, fake := openFakeDatabase(t, "")
+	seen := make(chan any, 1)
+	fake.setPrepareHook(func(ctx context.Context, _ string) error {
+		seen <- ctx.Value(requestKey{})
+		return nil
+	})
+	prepared := PrepareLazy(database)
+	bound, transaction := beginBound(t, prepared, database)
+
+	_, err := bound.ExecContext(context.WithValue(t.Context(), requestKey{}, "request"), staticQuery, 7)
+	require.NoError(t, err)
+	require.NoError(t, transaction.Commit())
+
+	require.Nil(t, <-seen)
+	require.NoError(t, prepared.Close())
+}
+
+func TestPrepareLazyHandlesShareTheirStatementNames(t *testing.T) {
+	useStaticQueries(t, staticQuery, dynamicQuery)
+	database, _ := openFakeDatabase(t, "")
+
+	one, two := PrepareLazy(database), PrepareLazy(database)
+	one.lazy["added"] = "Added"
+
+	require.Equal(t, "Added", two.lazy["added"])
+}
+
+func TestPreparedDBTXQueryRowContextReportsThePreparationErrorOnce(t *testing.T) {
+	useStaticQueries(t, staticQuery)
+	database, fake := openFakeDatabase(t, "")
+	prepared := PrepareLazy(database)
+	attempts := 0
+	fake.setPrepareHook(func(context.Context, string) error {
+		attempts++
+		return errFakePrepareRefused
+	})
+
+	var id int64
+	err := prepared.QueryRowContext(t.Context(), staticQuery, 7).Scan(&id)
+
+	require.ErrorIs(t, err, errFakePrepareRefused)
+	require.ErrorContains(t, err, "preparing the statement of query Query0")
+	require.Equal(t, 1, attempts)
+	require.Empty(t, fake.recorded(), "the query is not sent again without preparation")
 }

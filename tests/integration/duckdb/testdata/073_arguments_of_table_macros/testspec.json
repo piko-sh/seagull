@@ -1,0 +1,4 @@
+{
+  "description": "A placeholder passed to a table macro takes the type the macro's body reads the argument as: visits_since($1) binds a time.Time and visits_by($1, most := $2) a string and an int32. A comparison with a nullable column takes a plain value, IS NOT DISTINCT FROM one that may be NULL, and a parameter in a later arm of a UNION in a CTE the type of that arm's column.",
+  "expectedDiagnostics": []
+}

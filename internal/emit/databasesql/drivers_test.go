@@ -963,7 +963,7 @@ func TestClickHousePreparedTextCanPrecedeItsInteger(t *testing.T) {
 	require.Contains(t, method, "statement.ExecContext(ctx, arg0, arg1, item.Flag, arg3, arg4)")
 	require.Contains(t, method, "arg3, arg4 := sglBulkIntegerText(&args[1], item.Tenant, item.City)")
 	require.Contains(t, method, "var args [2]sglBulkText")
-	require.Contains(t, files["bulk_arguments.go"], ".StringData(")
+	require.NotContains(t, files["bulk_arguments.go"], `"unsafe"`)
 }
 
 func TestClickHousePreparedPairsFollowPlaceholderPositions(t *testing.T) {

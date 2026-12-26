@@ -46,7 +46,6 @@ CREATE TABLE optional_tenants (
 	id TEXT PRIMARY KEY NOT NULL,
 	label TEXT NOT NULL
 );`
-
 	preparedLazyQueriesSQL = `-- sgl.query(name: InsertJob, command: exec)
 INSERT INTO core_jobs (id, name) VALUES (:id, :name);
 
@@ -62,12 +61,12 @@ SELECT id, label FROM optional_tenants WHERE id = :id;
 -- sgl.query(name: ListTenants, command: many)
 SELECT id, label FROM optional_tenants ORDER BY id;
 `
-
 	preparedLazyRunnerSource = `package main
 
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -193,7 +192,7 @@ func run() error {
 	if err := lazyReader.Close(); err != nil {
 		return fmt.Errorf("second reader close: %w", err)
 	}
-	if row, err := readerQueries.GetTenant(ctx, "t1"); err != nil || row.Label != "alpha" {
+	if row, err := readerQueries.GetTenant(ctx, "t1"); !errors.Is(err, store.ErrSglPreparedClosed) {
 		return fmt.Errorf("post-close query: row=%+v err=%w", row, err)
 	}
 	if err := prepared.Close(); err != nil {

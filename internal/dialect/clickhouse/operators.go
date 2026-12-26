@@ -34,6 +34,15 @@ const (
 	// not decimals.
 	operatorDivide = "/"
 
+	// operatorNullSafeEqual is equality that takes NULL as a value.
+	operatorNullSafeEqual = "<=>"
+
+	// operatorDistinctFrom is inequality that takes NULL as a value.
+	operatorDistinctFrom = "IS DISTINCT FROM"
+
+	// operatorNotDistinctFrom is another spelling of operatorNullSafeEqual.
+	operatorNotDistinctFrom = "IS NOT DISTINCT FROM"
+
 	// operatorNot is the logical negation.
 	operatorNot = "NOT"
 
@@ -59,6 +68,10 @@ var (
 		"ILIKE":             ast.SQLFeaturePatternMatch,
 		"NOT LIKE":          ast.SQLFeaturePatternMatch,
 		"NOT ILIKE":         ast.SQLFeaturePatternMatch,
+
+		operatorNullSafeEqual:   ast.SQLFeatureIsNull,
+		operatorDistinctFrom:    ast.SQLFeatureIsNull,
+		operatorNotDistinctFrom: ast.SQLFeatureIsNull,
 	}
 
 	// coreTypes holds ClickHouse's core types. These are Bool, String, UInt64 for counts and
@@ -148,7 +161,12 @@ func unaryResult(operator string, operand sqlmodel.SQLType) (sqlmodel.SQLType, s
 // Returns bool which is false for an expression that is no predicate.
 func predicateResult(predicate ast.Expression, operands []sqlmodel.SQLType) (sqlmodel.SQLType, sqlmodel.FunctionNullableBehaviour, bool) {
 	switch typed := predicate.(type) {
-	case *ast.ComparisonExpression, *ast.BetweenExpression:
+	case *ast.ComparisonExpression:
+		if ast.RequiredFeature(typed, operatorFeatures) == ast.SQLFeatureIsNull {
+			return primitiveType(engineNameUInt8), sqlmodel.FunctionNullableNeverNull, true
+		}
+		return primitiveType(engineNameUInt8), sqlmodel.FunctionNullableReturnsNullOnNull, true
+	case *ast.BetweenExpression:
 		return primitiveType(engineNameUInt8), sqlmodel.FunctionNullableReturnsNullOnNull, true
 	case *ast.InListExpression:
 		if membersReadTheRow(typed) {

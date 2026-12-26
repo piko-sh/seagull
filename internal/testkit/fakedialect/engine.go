@@ -590,5 +590,5 @@ func dollarLexicalRules() sqllex.Rules {
 // Returns dialect.Placeholders which is the description.
 func dollarPlaceholders() dialect.Placeholders {
 	numbered := dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered}
-	return dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{numbered}, Execution: numbered, Positional: dialect.PlaceholderSigil{}, NamePrefix: ""}
+	return dialect.Placeholders{Sigils: []dialect.PlaceholderSigil{numbered}, Execution: numbered, Positional: dialect.PlaceholderSigil{}, NamePrefix: "", CountsBare: false}
 }

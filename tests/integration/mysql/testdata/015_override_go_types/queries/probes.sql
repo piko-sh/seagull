@@ -25,7 +25,8 @@ SELECT id FROM probes WHERE note = ? ORDER BY id;
 SELECT id FROM probes WHERE payload = ? ORDER BY id;
 
 -- sgl.query(FindByOptionalLabel, many)
-SELECT id FROM probes WHERE optional_label = ? ORDER BY id;
+-- ?1 as sgl.param(optional_label, nullable: true)
+SELECT id FROM probes WHERE optional_label = ?1 ORDER BY id;
 
 -- sgl.query(ReadLabel, one)
 SELECT label FROM probes WHERE id = ?;

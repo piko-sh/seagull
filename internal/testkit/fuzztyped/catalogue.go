@@ -26,6 +26,9 @@ import (
 )
 
 const (
+	// anonymousPlaceholder is the placeholder of the dialects that count them.
+	anonymousPlaceholder = "?"
+
 	// tablePrefix starts every value family's table name.
 	tablePrefix = "typed_"
 
@@ -102,10 +105,10 @@ func Queries(engine string) string {
 		fmt.Fprintf(&file, "-- sgl.query(Insert%s, exec)\nINSERT INTO %s (id, v) VALUES (%s, %s);\n\n", entry.name, table, identifier, value)
 		fmt.Fprintf(&file, "-- sgl.query(Read%s, many)\nSELECT id, v FROM %s ORDER BY id;\n\n", entry.name, table)
 		if entry.filtered {
-			only := parameter(engine, 1, entry.native(engine))
-			fmt.Fprintf(&file, "-- sgl.query(Where%s, many)\nSELECT id FROM %s WHERE v = %s ORDER BY id;\n\n", entry.name, table, only)
-			fmt.Fprintf(&file, "-- sgl.query(Join%s, many)\nSELECT a.id FROM %s a JOIN %s b ON b.id = a.id AND b.v = %s ORDER BY a.id;\n\n",
-				entry.name, table, table, only)
+			only, declared := filterParameter(engine, entry)
+			fmt.Fprintf(&file, "-- sgl.query(Where%s, many)\n%sSELECT id FROM %s WHERE v = %s ORDER BY id;\n\n", entry.name, declared, table, only)
+			fmt.Fprintf(&file, "-- sgl.query(Join%s, many)\n%sSELECT a.id FROM %s a JOIN %s b ON b.id = a.id AND b.v = %s ORDER BY a.id;\n\n",
+				entry.name, declared, table, table, only)
 		}
 		if engine != engineprofile.ClickHouse {
 			fmt.Fprintf(&file, "-- sgl.query(Update%s, exec)\nUPDATE %s SET v = %s WHERE id = %s;\n\n", entry.name, table, value, identifier)
@@ -167,7 +170,7 @@ func float32WordQuery(engine string) string {
 func parameter(engine string, number int, native string) string {
 	switch engine {
 	case engineprofile.MySQL, engineprofile.MariaDB:
-		return "?"
+		return anonymousPlaceholder
 	case engineprofile.SQLite:
 		return fmt.Sprintf("?%d", number)
 	case engineprofile.ClickHouse:
@@ -175,6 +178,25 @@ func parameter(engine string, number int, native string) string {
 	default:
 		return fmt.Sprintf("$%d", number)
 	}
+}
+
+// filterParameter writes the parameter of a family's filters, declared nullable where the
+// column is, as a filter that passes NULL needs.
+//
+// Takes engine (string) which names the dialect.
+// Takes entry (*family) which selects the value's type.
+//
+// Returns placeholder (string) which is the parameter in the query.
+// Returns declaration (string) which is its directive line, or empty where it needs none.
+func filterParameter(engine string, entry *family) (placeholder, declaration string) {
+	placeholder = parameter(engine, 1, entry.native(engine))
+	if entry.required || engine == engineprofile.ClickHouse {
+		return placeholder, ""
+	}
+	if placeholder == anonymousPlaceholder {
+		placeholder = "?1"
+	}
+	return placeholder, "-- " + placeholder + " as sgl.param(v, nullable: true)\n"
 }
 
 // placeholders writes the identifier and value parameters of a family's queries.
@@ -187,7 +209,7 @@ func parameter(engine string, number int, native string) string {
 func placeholders(engine string, entry *family) (identifier, value string) {
 	switch engine {
 	case engineprofile.MySQL, engineprofile.MariaDB:
-		return "?", "?"
+		return anonymousPlaceholder, anonymousPlaceholder
 	case engineprofile.SQLite:
 		return "?1", "?2"
 	case engineprofile.ClickHouse:

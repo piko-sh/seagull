@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -147,4 +148,12 @@ func TestDuckDBIgnoringTheAliasOfAJoinUsingAColumnIsWarnedOf(t *testing.T) {
 
 	named := analyseQuery(t, buildTestCatalogue(), "SELECT r.id FROM (users JOIN orders ON users.id = orders.user_id) AS r")
 	require.Empty(t, named.Warnings)
+}
+
+func TestATableFunctionTakesNoPositionalArgumentAfterANamedOne(t *testing.T) {
+	t.Parallel()
+
+	require.ErrorContains(t, analyseQueryError(t, "SELECT a FROM m(x := 1, 2)"), dialectkit.PositionalAfterNamedMessage)
+	require.ErrorContains(t, analyseQueryError(t, "SELECT a FROM m(x := 1, $1)"), dialectkit.PositionalAfterNamedMessage)
+	require.NoError(t, analyseQueryError(t, "SELECT a FROM m(1, x := 2)"))
 }

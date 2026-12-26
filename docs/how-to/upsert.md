@@ -86,6 +86,6 @@ potatoes 40
 
 ## Keep conflict syntax and batching explicit
 
-Conflict syntax is not portable, so use the engine’s own, because MySQL’s `ON DUPLICATE KEY UPDATE` differs from PostgreSQL-style `ON CONFLICT`. An upsert declared `batch` is sent once per item, so repeated keys do not collide within one multi-row statement on PostgreSQL. Refer to inserted values through `excluded.column` or the engine’s equivalent, because extra parameters after the VALUES row are refused for that batch shape ([Q060](../reference/diagnostics.md#q060)).
+Conflict syntax is not portable, so use the engine’s own, because MySQL’s `ON DUPLICATE KEY UPDATE` differs from PostgreSQL-style `ON CONFLICT`. An upsert declared `batch` can repeat a key, because Seagull [sends the items separately](../reference/query-commands.md#batch-execution) where one statement could not. Refer to inserted values through `excluded.column` or the engine’s equivalent, because extra parameters after the VALUES row are refused for that batch shape ([Q060](../reference/diagnostics.md#q060)).
 
 See the [query commands reference](../reference/query-commands.md) for the complete contract. The [example browser](https://seagull.sh/examples/) has variants of this example for other engines, so copy their SQL rather than only changing the dialect name.

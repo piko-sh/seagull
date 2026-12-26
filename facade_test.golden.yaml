@@ -47,6 +47,7 @@ CodeAsyncExecNotSupported: string # Kind: Type
 CodeAsyncExecRecommended: string # Kind: Type
 CodeBatchShape: string # Kind: Type
 CodeCommandOutputMismatch: string # Kind: Type
+CodeCompleteNonBatchCommand: string # Kind: Type
 CodeCompoundColumnCount: string # Kind: Type
 CodeConflictDoNothingReturning: string # Kind: Type
 CodeCountRewriteUnavailable: string # Kind: Type
@@ -368,6 +369,8 @@ Preset: |- # Kind: Struct
       DocComments bool
       // Field
       ReuseModels bool
+      // Field
+      AlignFields bool
       // Field
       ModernIdioms bool
       // Field

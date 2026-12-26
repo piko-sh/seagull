@@ -67,6 +67,7 @@ const IdentifierFoldingNone = sqlmodel.IdentifierFoldingNone ...
 func HoldsJSON(sqlType *SQLType) bool
 func ServerVersionPattern() string
 func TypeTooDeep(sqlType *SQLType) bool
+type ArgumentReading = sqlmodel.ArgumentReading
 type Catalogue = sqlmodel.Catalogue
 type Column = sqlmodel.Column
     func NewColumn(name string, sqlType SQLType, nullable bool) Column

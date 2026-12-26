@@ -6,7 +6,6 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	bulkUnsafe "unsafe"
 )
 
 const (
@@ -58,7 +57,7 @@ func sglBulkColumn[R, T any](args []any, rows []R, slot, width int, read func(R)
 func sglBulkStoreSharedText(args []any, slot, width int, texts *[sglBulkBlockSize]string) bool {
 	first := texts[0]
 	if first == "" || slices.ContainsFunc(texts[1:], func(text string) bool {
-		return len(text) != len(first) || bulkUnsafe.StringData(text) != bulkUnsafe.StringData(first)
+		return text != first
 	}) {
 		return false
 	}
@@ -160,7 +159,7 @@ type sglBulkText struct {
 }
 
 func sglBulkIntegerText[I ~int | ~int16 | ~int32 | ~int64 | ~uint | ~uint16 | ~uint32 | ~uint64 | ~uintptr, S ~string](previous *sglBulkText, id I, text S) (number, value any) {
-	if previous.boxed != nil && len(previous.text) == len(text) && bulkUnsafe.StringData(previous.text) == bulkUnsafe.StringData(string(text)) {
+	if previous.boxed != nil && previous.text == string(text) {
 		return id, previous.boxed
 	}
 	previous.text = string(text)
@@ -229,7 +228,7 @@ func sglBulkBindPage(p *sglBulkInt64Page, memo *sglBulkText, index int, id int64
 }
 
 func sglBulkPageText(memo *sglBulkText, text string) any {
-	if memo.boxed == nil || len(memo.text) != len(text) || bulkUnsafe.StringData(memo.text) != bulkUnsafe.StringData(text) {
+	if memo.boxed == nil || memo.text != text {
 		memo.text, memo.boxed = text, text
 	}
 	return memo.boxed

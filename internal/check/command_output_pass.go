@@ -85,6 +85,9 @@ func (p *commandOutputPass) Analyse(_ context.Context, subject *DiagnosticContex
 	if diagnostic := optionalMisuseDiagnostic(subject); diagnostic != nil {
 		diagnostics = append(diagnostics, *diagnostic)
 	}
+	if diagnostic := completeMisuseDiagnostic(subject); diagnostic != nil {
+		diagnostics = append(diagnostics, *diagnostic)
+	}
 
 	return diagnostics
 }
@@ -203,6 +206,24 @@ func optionalMisuseDiagnostic(subject *DiagnosticContext) *diag.SourceError {
 		fmt.Sprintf(
 			"query %q sets optional: true but %s. Remove optional or use a static command:one.",
 			subject.Query.Name, reason,
+		)))
+}
+
+// completeMisuseDiagnostic reports (Q080, error) when complete: true is set on a query
+// whose command is not batch.
+//
+// Takes subject (*DiagnosticContext) which holds the query.
+//
+// Returns *diag.SourceError which is the error, or nil when it does not apply.
+func completeMisuseDiagnostic(subject *DiagnosticContext) *diag.SourceError {
+	if !subject.Query.Complete || subject.Query.Command == sqlmodel.QueryCommandBatch {
+		return nil
+	}
+
+	return new(diagbuild.Block(subject.Filename, subject.Query.Line, diag.CodeCompleteNonBatchCommand, diag.SeverityError,
+		fmt.Sprintf(
+			"query %q sets complete: true but uses command %q. Remove complete or use command:batch.",
+			subject.Query.Name, subject.Query.Command,
 		)))
 }
 

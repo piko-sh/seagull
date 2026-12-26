@@ -1147,9 +1147,18 @@ func (p *parser) parseTableValuedFunction(joinKind ast.JoinKind) {
 	p.Advance()
 
 	parameterCountBefore := p.parameterCount
+	referenceCountBefore := len(p.parameterReferences)
 	var arguments []ast.Expression
 	for !p.AtEnd() && p.Current().Kind != tokenRightParen {
-		arguments = append(arguments, p.parseExpression())
+		start := p.Current()
+		argumentName := p.parseArgumentName()
+		argument := p.parseExpression()
+		if argumentName != "" {
+			argument = &ast.NamedArgumentExpression{Name: argumentName, Value: argument}
+		} else if dialectkit.FollowsNamedArgument(arguments) {
+			p.recordSyntaxError(dialectkit.NewParseError(start, dialectkit.PositionalAfterNamedMessage))
+		}
+		arguments = append(arguments, argument)
 		if p.Current().Kind != tokenComma {
 			break
 		}
@@ -1159,6 +1168,7 @@ func (p *parser) parseTableValuedFunction(joinKind ast.JoinKind) {
 		p.Advance()
 	}
 	p.markParametersAsFunctionArguments(parameterCountBefore)
+	p.recordArgumentNames(qualifiedCallName(functionName, schemaName), referenceCountBefore, arguments)
 
 	ordinality := p.parseWithOrdinality()
 

@@ -50,6 +50,7 @@ const (
 var (
 	// urlPrefix matches the scheme and "://" that open a URL connection string.
 	urlPrefix = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+
 	// assignment matches one key=value pair in free text, with an optionally quoted value.
 	// An unterminated quote runs to the end of the text, so its value is still hidden.
 	assignment = regexp.MustCompile(`([A-Za-z0-9_.-]+)(\s*=\s*)('(?:[^'\\]|\\.)*'?|"(?:[^"\\]|\\.)*"?|[^\s;&]*)`)

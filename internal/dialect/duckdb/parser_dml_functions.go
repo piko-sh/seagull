@@ -179,6 +179,7 @@ func (p *parser) parseFunctionArguments() []ast.Expression {
 		if p.IsKeyword(keywordORDER, keywordLIMIT) {
 			break
 		}
+		start := p.Current()
 		argumentName := p.parseArgumentName()
 		var argument ast.Expression
 		if lambda := p.tryParseLambda(); lambda != nil {
@@ -188,6 +189,8 @@ func (p *parser) parseFunctionArguments() []ast.Expression {
 		}
 		if argumentName != "" {
 			argument = &ast.NamedArgumentExpression{Name: argumentName, Value: argument}
+		} else if dialectkit.FollowsNamedArgument(arguments) {
+			p.recordSyntaxError(dialectkit.NewParseError(start, dialectkit.PositionalAfterNamedMessage))
 		}
 		arguments = append(arguments, argument)
 		if p.Current().Kind != tokenComma {

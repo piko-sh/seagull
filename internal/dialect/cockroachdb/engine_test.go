@@ -577,7 +577,7 @@ func TestCockroachDBLeavesOutFunctionsItLacks(t *testing.T) {
 	t.Parallel()
 
 	functions := New().BuiltinFunctions().Functions
-	for _, name := range []string{"regexp_count", "pg_advisory_lock", "pg_notify", "date_bin", "make_interval", "int4range"} {
+	for _, name := range []string{"regexp_count", "pg_advisory_lock", "pg_notify", "date_bin", "make_interval", "int4range", "pg_cancel_backend", "pg_terminate_backend"} {
 		require.NotContains(t, functions, name, "CockroachDB has no %s", name)
 	}
 	for _, name := range []string{"regexp_replace", "gen_random_uuid", "pg_try_advisory_lock", "jsonb_array_elements"} {

@@ -125,6 +125,11 @@ type AnalysedQuery struct {
 	// makes a zero-row result return (row, false, nil) instead of the driver no-rows
 	// sentinel, and the emitter widens the method signature to (row, bool, error).
 	Optional bool
+
+	// Complete reports that the query header set complete: true. For a command:batch query
+	// it makes the method return an error when the database wrote a different number of rows
+	// from the number it was given.
+	Complete bool `json:",omitempty" analysis:"optional"`
 }
 
 // ResultShape records how a query's own clauses use its result columns, which an emitter

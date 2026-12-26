@@ -107,6 +107,9 @@ type comparisons struct {
 	// through a call over each side, to the name the column gives it.
 	names map[int]comparedName
 
+	// nulls maps the number of each parameter a predicate reads to what NULL means there.
+	nulls map[int]nullUse
+
 	// expectations lists the input domains encountered while typing an expression.
 	expectations []preparedExpectation
 }
@@ -127,11 +130,13 @@ type comparisons struct {
 // when no expression holds a parameter.
 func (r *TypeResolver) collectComparedParameters(ctx context.Context, rawAnalysis *ast.RawQueryAnalysis, scope *ScopeChain) comparisons {
 	if rawAnalysis == nil {
-		return comparisons{prepared: nil, expectations: nil, values: nil, columns: nil, patterns: nil, names: nil}
+		return comparisons{prepared: nil, expectations: nil, values: nil, columns: nil, patterns: nil, names: nil, nulls: nil}
 	}
-	collected := comparisons{prepared: nil, expectations: nil, values: nil, columns: nil, patterns: nil, names: nil}
+	collected := comparisons{prepared: nil, expectations: nil, values: nil, columns: nil, patterns: nil, names: nil, nulls: nil}
+	nullUses := nullUseWalk{resolver: r, collected: &collected, read: nil}
 	for index := range rawAnalysis.OutputColumns {
 		item := &rawAnalysis.OutputColumns[index].Expression
+		nullUses.note(*item, false, 0)
 		result, typed := r.query.Expressions[ExpressionUse{Node: *item, Item: item, Lambda: nil}]
 		if typed && result.scope == scope {
 			collected.merge(r.query.comparisons[item])
@@ -139,8 +144,12 @@ func (r *TypeResolver) collectComparedParameters(ctx context.Context, rawAnalysi
 		}
 		r.collectComparisons(ctx, *item, scope, &collected)
 	}
+	for index := range rawAnalysis.RawTableValuedFunctions {
+		nullUses.noteTableCall(&rawAnalysis.RawTableValuedFunctions[index])
+	}
 	for index := range rawAnalysis.ClauseExpressions {
 		clauseExpression := &rawAnalysis.ClauseExpressions[index]
+		nullUses.note(clauseExpression.Expression, conditionClauses.Includes(clauseExpression.Clause), 0)
 		restore := scope.exposeAliasOperands(clauseExpression.Clause)
 		r.atItem(&clauseExpression.Expression).collectComparisons(ctx, clauseExpression.Expression, scope, &collected)
 		restore()
@@ -221,7 +230,7 @@ func (r *TypeResolver) collectItemParameters(expr ast.Expression) *TypeResolver 
 	return r.collecting(&comparisons{
 		prepared: nil, expectations: nil,
 		values: make(map[int]comparedValue), columns: make(map[int]comparedColumn),
-		patterns: make(map[int]bool), names: make(map[int]comparedName),
+		patterns: make(map[int]bool), names: make(map[int]comparedName), nulls: make(map[int]nullUse),
 	})
 }
 
@@ -267,9 +276,13 @@ func (into *comparisons) ensureMaps() {
 	if into.names == nil {
 		into.names = make(map[int]comparedName)
 	}
+	if into.nulls == nil {
+		into.nulls = make(map[int]nullUse)
+	}
 }
 
-// merge keeps the first type and name known for each parameter, in select-item order.
+// merge keeps the first type and name known for each parameter, in select-item order, and
+// every meaning of NULL known for it.
 //
 // Takes compared (comparisons) which contains comparisons from the next select item.
 func (into *comparisons) merge(compared comparisons) {
@@ -280,6 +293,7 @@ func (into *comparisons) merge(compared comparisons) {
 	into.columns = keepColumns(into.columns, compared.columns)
 	into.patterns = keepFirst(into.patterns, compared.patterns)
 	into.names = keepFirst(into.names, compared.names)
+	into.nulls = combineNullUses(into.nulls, compared.nulls)
 }
 
 // noteComparedParameters records the values and columns used to infer parameter types.
@@ -313,7 +327,8 @@ func (r *TypeResolver) noteComparedParameters(
 // noteComparedOperand records inferred types for bare parameters in a comparison operand.
 //
 // Parameters in conditional value branches take the counterpart's type. A bare operand
-// after ANY, ALL or SOME takes an array type when the dialect supports arrays.
+// after ANY, ALL or SOME takes an array type when the dialect supports arrays, and one
+// under a sign the type of the number it is compared with.
 //
 // Takes index (int) which is the operand's position in operandTypes.
 // Takes operand (ast.Expression) which is the operand expression.
@@ -342,10 +357,62 @@ func (r *TypeResolver) noteComparedOperand(
 		return
 	}
 	if counterpart, found := comparedCounterpart(index, operandTypes); found {
-		for _, number := range bareConditionalParameters(operand, 0) {
-			r.noteParameterValue(number, comparedValue{sqlType: operandTypes[counterpart], nullable: false})
-		}
+		r.noteHeldParameters(operand, operandTypes[counterpart])
 	}
+}
+
+// noteHeldParameters types the parameters an operand holds in the results of a
+// conditional or under a sign as the value it is compared with.
+//
+// Takes operand (ast.Expression) which is the operand.
+// Takes counterpart (sqlmodel.SQLType) which is the other value's type.
+func (r *TypeResolver) noteHeldParameters(operand ast.Expression, counterpart sqlmodel.SQLType) {
+	for _, number := range bareConditionalParameters(operand, 0) {
+		r.noteParameterValue(number, comparedValue{sqlType: counterpart, nullable: false})
+	}
+	sign, isUnary := operand.(*ast.UnaryOpExpression)
+	if !isUnary {
+		return
+	}
+	if number, signed := signedParameter(sign); signed && isNumberType(counterpart) {
+		r.noteParameterValue(number, comparedValue{sqlType: r.signedCounterpart(sign.Operator, counterpart), nullable: false})
+	}
+}
+
+// signedCounterpart returns the type of a parameter under a sign. A parameter under a
+// minus sign takes the type negating the counterpart gives, so an unsigned number leaves
+// room for the negative values the sign turns.
+//
+// Takes sign (string) which is the sign.
+// Takes counterpart (sqlmodel.SQLType) which is the number it is compared with.
+//
+// Returns sqlmodel.SQLType which is the type.
+func (r *TypeResolver) signedCounterpart(sign string, counterpart sqlmodel.SQLType) sqlmodel.SQLType {
+	if sign != "-" {
+		return counterpart
+	}
+	if negated, _, typed := r.engine.UnaryResult(sign, counterpart); typed && isNumberType(negated) {
+		return negated
+	}
+	return counterpart
+}
+
+// signedParameter returns the parameter an operation holds under a plus or minus sign, as
+// in balance > -$1, whose type is that of the number it is compared with.
+//
+// Takes sign (*ast.UnaryOpExpression) which is the operation, or nil.
+//
+// Returns int which is the parameter's number.
+// Returns bool which is false for any other operation.
+func signedParameter(sign *ast.UnaryOpExpression) (int, bool) {
+	if sign == nil || sign.Operator != "-" && sign.Operator != "+" {
+		return 0, false
+	}
+	parameter, isParameter := sign.Operand.(*ast.ParameterExpression)
+	if !isParameter || parameter == nil {
+		return 0, false
+	}
+	return parameter.Number, true
 }
 
 // noteQuantifiedArray types a parameter a comparison quantified with ANY, ALL or SOME

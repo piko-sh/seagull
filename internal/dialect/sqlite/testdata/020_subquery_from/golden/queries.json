@@ -56,7 +56,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "total_amount",
-        "Nullable": true,
         "Number": 2,
         "SQLType": {
           "Category": "float",

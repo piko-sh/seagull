@@ -113,7 +113,7 @@ func streamIteratorBody(emission *gogen.PackagePlan, query *gogen.Query, dbCall 
 		},
 		closeRows(),
 		ScanRows(emission, query, nil, func(scan Scan, call *ast.CallExpr) []ast.Stmt {
-			return streamScanLoop(query, scan, call)
+			return streamScanLoop(emission, query, scan, call)
 		}),
 		goastutil.IfStmt(
 			goastutil.DefineStmt(goast.IdentErr,
@@ -128,12 +128,13 @@ func streamIteratorBody(emission *gogen.PackagePlan, query *gogen.Query, dbCall 
 // streamScanLoop constructs the inner loop body that declares a row, scans into it, and
 // yields it.
 //
+// Takes emission (*gogen.PackagePlan) which supplies the declared columns.
 // Takes query (*gogen.Query) which is the query.
 // Takes scan (Scan) which describes scan destinations and conversions.
 // Takes call (*ast.CallExpr) which is the rows.Scan call to emit.
 //
 // Returns []ast.Stmt which are the statements forming the scan loop body.
-func streamScanLoop(query *gogen.Query, scan Scan, call *ast.CallExpr) []ast.Stmt {
+func streamScanLoop(emission *gogen.PackagePlan, query *gogen.Query, scan Scan, call *ast.CallExpr) []ast.Stmt {
 	row := query.Naming.Row
 	stopUnless := func(value, err ast.Expr) ast.Stmt {
 		return &ast.IfStmt{
@@ -154,7 +155,7 @@ func streamScanLoop(query *gogen.Query, scan Scan, call *ast.CallExpr) []ast.Stm
 	statements = append(statements, scan.Conversions...)
 	statements = append(statements, scan.CheckedConversions(failed(), &ast.BranchStmt{Tok: token.CONTINUE})...)
 	if !scan.embedsFinal {
-		statements = append(statements, BuildEmbedNilCheckStatements(query)...)
+		statements = append(statements, BuildEmbedNilCheckStatements(emission.Request.Catalogue, query)...)
 	}
 	return append(statements, stopUnless(scan.Row(), goastutil.CachedIdent(goast.IdentNil)))
 }

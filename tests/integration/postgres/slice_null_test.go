@@ -44,7 +44,6 @@ const (
 	status TEXT NOT NULL,
 	run_at TIMESTAMPTZ NOT NULL
 );`
-
 	postgresSliceQueriesSQL = `-- sgl.query(name: ListJobsByOptionalStatuses, command: many)
 -- :statuses as sgl.param(kind: slice)
 SELECT id, status FROM pg_slice_jobs
@@ -74,7 +73,6 @@ UPDATE pg_slice_jobs
 SET run_at = CASE WHEN $1 THEN $2::timestamptz ELSE $3 END
 WHERE id = $4;
 `
-
 	postgresSliceRunnerSource = `package main
 
 import (

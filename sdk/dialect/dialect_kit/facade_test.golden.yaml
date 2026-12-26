@@ -27,6 +27,10 @@ ArgumentCoercion: |- # Kind: Struct
       // Field
       Untyped bool
   }
+ArgumentReadingPort: |- # Kind: Interface
+  interface {
+      ArgumentReadingQuery(context.Context, *sqlmodel.Function) (string, bool)
+  }
 ArgumentRefuserPort: |- # Kind: Interface
   interface {
       RefusesArgument(dialect.CallArgument, sqlmodel.SQLType) bool

@@ -73,6 +73,7 @@ func TestLookupCodeSeverities(t *testing.T) {
 		diag.CodeAliasPrefix:              diag.SeverityHint,
 		diag.CodeForeignPrefix:            diag.SeverityWarning,
 		diag.CodeOptionalNonOneCommand:    diag.SeverityError,
+		diag.CodeCompleteNonBatchCommand:  diag.SeverityError,
 		diag.CodeReturningNotSupported:    diag.SeverityError,
 		diag.CodeUnreferencedParameter:    diag.SeverityError,
 		diag.CodeDiagnosticLimit:          diag.SeverityWarning,

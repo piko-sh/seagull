@@ -21,6 +21,7 @@ package models
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -318,6 +319,38 @@ func TestModelsCarryTheCatalogueCommentsOnlyWhenTheStyleAsks(t *testing.T) {
 			for _, absent := range testCase.absents {
 				require.NotContains(t, source, absent)
 			}
+		})
+	}
+}
+
+func TestModelsPutTheirWidestFieldsFirstWhenAligned(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range []struct {
+		name    string
+		first   string
+		second  string
+		aligned bool
+	}{
+		{name: "in the order of the columns", aligned: false, first: "ID ", second: "Name "},
+		{name: "aligned", aligned: true, first: "Name ", second: "ID "},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			request := &emit.Request{Catalogue: documentedCatalogue(), Types: textMappings(), Package: "mypkg"}
+			request.Style.AlignFields = testCase.aligned
+			naming, problems := emitkit.PlanPackage(request, emitkit.DefaultReservation(&request.Dialect, &request.Style), emitkit.NameStyle{SQLConstantSuffix: "SQL"})
+			require.Empty(t, problems)
+
+			request.Naming = naming
+			files, err := GenerateWithReferences(t.Context(), request, map[string]struct{}{})
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+			source := string(files[0].Content)
+			require.Contains(t, source, testCase.first)
+			require.Contains(t, source, testCase.second)
+			require.Less(t, strings.Index(source, testCase.first), strings.Index(source, testCase.second))
 		})
 	}
 }

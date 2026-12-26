@@ -260,9 +260,9 @@ func queryDeclarations(emission *gogen.PackagePlan, analysed *sqlmodel.AnalysedQ
 
 	switch {
 	case analysed.IsDynamic && !analysed.DynamicRuntime:
-		declarations = append(declarations, dynamic.BuildDynamicDeclarations(query)...)
+		declarations = append(declarations, dynamic.BuildDynamicDeclarations(query, emission.Request.Style.AlignFields)...)
 	case query.Naming.Params != "":
-		declarations = append(declarations, methods.BuildParamsStruct(query, paramsStructParameters(analysed)))
+		declarations = append(declarations, methods.BuildParamsStruct(query, paramsStructParameters(analysed), emission.Request.Style.AlignFields))
 	}
 
 	switch {

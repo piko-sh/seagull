@@ -335,8 +335,8 @@ type limitValue struct {
 	// firstReference is the index of the value's first parameter reference.
 	firstReference int
 
-	// placeholderOnly is true when the value is exactly one placeholder.
-	placeholderOnly bool
+	// countsByPlaceholder is true when the value is one placeholder, alone or plus zero.
+	countsByPlaceholder bool
 }
 
 // analyseSelect parses a SELECT statement into a RawQueryAnalysis.
@@ -442,7 +442,7 @@ func (p *parser) analyseSelectHeader(analysis *ast.RawQueryAnalysis) error {
 
 	quantifierStart := p.Position
 	kind := ast.QuantifierNone
-	if p.MatchKeyword("DISTINCT") {
+	if p.MatchKeyword(keywordDistinct) {
 		kind = ast.QuantifierDistinct
 		if p.MatchKeyword(kwOn) {
 			kind = ast.QuantifierDistinctOn
@@ -835,7 +835,7 @@ func (p *parser) consumeExpressionUntilCommaOrKeyword(analysis *ast.RawQueryAnal
 	depth := 0
 	for !p.AtEnd() {
 		current := p.Current()
-		if depth == 0 && tokenIsTopLevelStop(current, stopKeywords) {
+		if depth == 0 && p.atTopLevelStop(stopKeywords) {
 			return
 		}
 		if current.Kind == tokenClickHouseParam {
@@ -1424,9 +1424,11 @@ func (p *parser) matchRowsKeyword() {
 }
 
 // consumeLimitValue consumes one row-count or offset expression of a LIMIT, OFFSET or
-// FETCH clause, registering its placeholders, and tags the placeholder with the given
-// context when it is the whole expression. A placeholder inside a larger expression keeps
-// the comparison context, because its value is not the row count itself.
+// FETCH clause and registers its placeholders.
+//
+// It tags the placeholder with the given context when it is the whole expression, but for
+// a plus sign or an added zero. A placeholder inside a larger expression keeps the
+// comparison context, because its value is not the row count itself.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which receives the parameter references.
 // Takes context (sqlmodel.ParameterContext) which is ParameterContextLimit or
@@ -1435,7 +1437,7 @@ func (p *parser) matchRowsKeyword() {
 //
 // Returns limitValue which locates the value's parameter references.
 func (p *parser) consumeLimitValue(analysis *ast.RawQueryAnalysis, context sqlmodel.ParameterContext, stopKeywords []string) limitValue {
-	value := limitValue{firstReference: len(analysis.ParameterReferences), placeholderOnly: false}
+	value := limitValue{firstReference: len(analysis.ParameterReferences), countsByPlaceholder: false}
 	analysis.RowLimited = true
 	if p.missingPaginationValue() {
 		p.recordSyntaxError(dialectkit.NewParseError(p.Current(), "expected a row count"))
@@ -1443,7 +1445,7 @@ func (p *parser) consumeLimitValue(analysis *ast.RawQueryAnalysis, context sqlmo
 	}
 	start := p.Position
 	p.consumeExpressionTrackingParamsCommaAware(analysis, sqlmodel.ParameterContextComparison, stopKeywords...)
-	value.placeholderOnly = p.Position == start+1 && p.Tokens[start].Kind == tokenClickHouseParam
+	value.countsByPlaceholder = dialectkit.CountsByParameter(p.Tokens[start-1:p.Position], tokenNumber, placeholderTokenKinds.IsParameter)
 	retagLimitValue(analysis, value, context)
 	return value
 }
@@ -1468,7 +1470,7 @@ func (p *parser) matchCompoundOperator() (ast.CompoundOperator, bool) {
 		if p.MatchKeyword("ALL") {
 			return ast.CompoundUnionAll, true
 		}
-		p.MatchKeyword("DISTINCT")
+		p.MatchKeyword(keywordDistinct)
 		return ast.CompoundUnion, true
 	case p.MatchKeyword("INTERSECT"):
 		p.matchQuantifier()
@@ -1484,7 +1486,7 @@ func (p *parser) matchCompoundOperator() (ast.CompoundOperator, bool) {
 // the same columns, so the analysis does not record which was written.
 func (p *parser) matchQuantifier() {
 	if !p.MatchKeyword("ALL") {
-		p.MatchKeyword("DISTINCT")
+		p.MatchKeyword(keywordDistinct)
 	}
 }
 
@@ -1518,6 +1520,22 @@ func topLevelElements(tokens []token, offset int) [][2]int {
 		elements = append(elements, [2]int{offset + first, offset + len(tokens)})
 	}
 	return elements
+}
+
+// atTopLevelStop reports whether the current token terminates a depth-0 expression scan.
+// The FROM of IS [NOT] DISTINCT FROM is part of the expression and does not.
+//
+// Takes stopKeywords ([]string) which are the clause keywords that halt the scan.
+//
+// Returns bool which is true when the token terminates the scan.
+func (p *parser) atTopLevelStop(stopKeywords []string) bool {
+	const isBefore, isBeforeNot = -2, -3
+	if p.IsKeyword(kwFrom) && p.PeekAt(-1).IsKeyword(tokenIdentifier, keywordDistinct) &&
+		(p.PeekAt(isBefore).IsKeyword(tokenIdentifier, "IS") ||
+			p.PeekAt(isBefore).IsKeyword(tokenIdentifier, kwNot) && p.PeekAt(isBeforeNot).IsKeyword(tokenIdentifier, "IS")) {
+		return false
+	}
+	return tokenIsTopLevelStop(p.Current(), stopKeywords)
 }
 
 // tokenIsTopLevelStop reports whether candidate terminates a depth-0 expression scan.
@@ -1588,16 +1606,19 @@ func attachJoinUsing(analysis *ast.RawQueryAnalysis, source fromSourceAdded, joi
 }
 
 // retagLimitValue sets the context of a LIMIT or OFFSET value's placeholder when the
-// placeholder is the whole value.
+// placeholder decides the value and is declared as an integer or without a type.
 //
 // Takes analysis (*ast.RawQueryAnalysis) which holds the parameter references.
 // Takes value (limitValue) which locates the value's references.
 // Takes context (sqlmodel.ParameterContext) which is the context to set.
 func retagLimitValue(analysis *ast.RawQueryAnalysis, value limitValue, context sqlmodel.ParameterContext) {
-	if !value.placeholderOnly || value.firstReference >= len(analysis.ParameterReferences) {
+	if !value.countsByPlaceholder || value.firstReference >= len(analysis.ParameterReferences) {
 		return
 	}
-	analysis.ParameterReferences[value.firstReference].Context = context
+	reference := &analysis.ParameterReferences[value.firstReference]
+	if reference.CastType == nil || reference.CastType.Category == sqlmodel.TypeCategoryInteger {
+		reference.Context = context
+	}
 }
 
 // appendTableReference adds the table to the FROM list, and also records a JoinClause

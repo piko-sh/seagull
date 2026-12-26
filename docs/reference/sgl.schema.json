@@ -131,6 +131,9 @@
           "go": {
             "additionalProperties": false,
             "properties": {
+              "align_fields": {
+                "type": "boolean"
+              },
               "doc_comments": {
                 "type": "boolean"
               },

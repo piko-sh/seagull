@@ -76,6 +76,7 @@ func Preset() app.Preset {
 		NullablePointers:  false,
 		DocComments:       false,
 		ReuseModels:       false,
+		AlignFields:       false,
 		ModernIdioms:      false,
 		WrapErrors:        false,
 		QueryNames: app.QueryNames{

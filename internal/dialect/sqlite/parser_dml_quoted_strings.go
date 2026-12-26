@@ -200,7 +200,7 @@ func (p *parser) sortedWarnings() []ast.Warning {
 // Returns bool which is true when the AS introduces a body.
 func opensCommonTableBody(next token) bool {
 	return next.Kind == tokenLeftParen || next.IsKeyword(tokenIdentifier, keywordNOT) ||
-		next.IsKeyword(tokenIdentifier, "MATERIALIZED")
+		next.IsKeyword(tokenIdentifier, keywordMATERIALIZED)
 }
 
 // addColumnNames adds the lower-cased names of columns.

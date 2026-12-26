@@ -52,4 +52,9 @@ type QueryDirectives struct {
 	// to return (row, false, nil) when no row matches instead of the driver no-rows
 	// sentinel.
 	Optional bool
+
+	// Complete indicates a sgl.query complete: true directive, causing a command:batch query
+	// to return an error when the database wrote a different number of rows from the number
+	// it was given.
+	Complete bool
 }

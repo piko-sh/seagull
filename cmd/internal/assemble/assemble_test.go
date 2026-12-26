@@ -402,6 +402,7 @@ func TestPreset(t *testing.T) {
 	require.False(t, keeping.NullablePointers, "nullable values are Null[T] unless go.nullable_pointers keeps pointers")
 	require.False(t, keeping.DocComments)
 	require.False(t, keeping.ReuseModels)
+	require.False(t, keeping.AlignFields)
 	require.False(t, keeping.WrapErrors, "generated errors are returned unwrapped unless go.wrap_errors says otherwise")
 
 	configured.Go.Interface = config.Interface{Enabled: true, Name: "Store"}
@@ -411,6 +412,7 @@ func TestPreset(t *testing.T) {
 	configured.Go.NullablePointers = true
 	configured.Go.DocComments = true
 	configured.Go.ReuseModels = true
+	configured.Go.AlignFields = true
 	configured.Go.WrapErrors = true
 	shaped, err := presetFor(configuration, configured)
 	require.NoError(t, err)
@@ -421,6 +423,7 @@ func TestPreset(t *testing.T) {
 	require.True(t, shaped.NullablePointers)
 	require.True(t, shaped.DocComments)
 	require.True(t, shaped.ReuseModels)
+	require.True(t, shaped.AlignFields)
 	require.True(t, shaped.WrapErrors)
 	require.NoError(t, shaped.Validate())
 

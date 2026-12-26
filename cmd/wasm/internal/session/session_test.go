@@ -168,6 +168,7 @@ func TestRunGeneratesTheSQLiteStarter(t *testing.T) {
 		EmptySlices:        false,
 		DocComments:        false,
 		ReuseModels:        false,
+		AlignFields:        false,
 		WrapErrors:         false,
 	}, response.Config)
 	require.False(t, response.Partial)

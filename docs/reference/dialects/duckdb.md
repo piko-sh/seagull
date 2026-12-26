@@ -84,7 +84,11 @@ and hides the replaced names.
 Scalar macros are typed from their bodies with the call's argument types. Each macro is
 typed once for each set of argument types, a macro that calls itself stays `any`, and
 typing one call types at most 256 macro calls in all, leaving any further ones `any`.
-Table macros have typed columns when their bodies project plain catalogue columns. A call
+Table macros have typed columns when their bodies project plain catalogue columns. A
+placeholder passed to a table macro takes the type its body reads the argument as, so in
+`CREATE MACRO since(moment) AS TABLE SELECT * FROM visits WHERE visited >= moment` the
+argument has the type of `visited`. An argument the body gives no type stays `any`, unless
+[`type:`](../directives.md#sglparamname-type-nullable-default) names one. A call
 of a scalar macro, or of a table macro in FROM, resolves through the search path in order
 when it is unqualified, and a schema-qualified call, such as `reports.f()`, in the schema
 it names, whatever the case it is written in.

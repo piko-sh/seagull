@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"seagull.sh/seagull/internal/dialect/ast"
+	"seagull.sh/seagull/internal/dialect/dialectkit"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -476,8 +477,8 @@ func TestAParameterPassedByNameInACommonTableExpressionKeepsItsName(t *testing.T
 		sql  string
 		want map[int]string
 	}{
-		{name: "in a query's body", sql: "WITH c AS (SELECT concat_ws(sep => $1, 'a') AS v) SELECT v FROM c", want: map[int]string{1: "sep"}},
-		{name: "in a body changing rows", sql: "WITH d AS (DELETE FROM users WHERE name = concat_ws(sep => $2, 'a') RETURNING id) SELECT id FROM d WHERE id = $1",
+		{name: "in a query's body", sql: "WITH c AS (SELECT concat_ws('a', sep => $1) AS v) SELECT v FROM c", want: map[int]string{1: "sep"}},
+		{name: "in a body changing rows", sql: "WITH d AS (DELETE FROM users WHERE name = concat_ws('a', sep => $2) RETURNING id) SELECT id FROM d WHERE id = $1",
 			want: map[int]string{2: "sep"}},
 	}
 	for _, testCase := range testCases {
@@ -517,4 +518,12 @@ func TestATableFunctionKeepsTheNameItsTokenGives(t *testing.T) {
 			require.Equal(t, testCase.wantEnclosing, analysis.ParameterReferences[0].EnclosingFunctionName)
 		})
 	}
+}
+
+func TestATableFunctionTakesNoPositionalArgumentAfterANamedOne(t *testing.T) {
+	t.Parallel()
+
+	require.ErrorContains(t, analyseQueryError(t, "SELECT a FROM m(x => 1, 2)"), dialectkit.PositionalAfterNamedMessage)
+	require.ErrorContains(t, analyseQueryError(t, "SELECT a FROM m(x => 1, $1)"), dialectkit.PositionalAfterNamedMessage)
+	require.NoError(t, analyseQueryError(t, "SELECT a FROM m(1, x => 2)"))
 }

@@ -56,7 +56,7 @@ func SQLValues(facts *dialect.Facts, statement Statement) ([]string, error) {
 		return nil, fmt.Errorf("tokenising runtime SQL: %w", err)
 	}
 	var result []string
-	ordinal := 0
+	next := 0
 	used := make([]bool, len(statement.Arguments))
 	for index := 0; index < len(tokens); index++ {
 		token := tokens[index]
@@ -69,13 +69,13 @@ func SQLValues(facts *dialect.Facts, statement Statement) ([]string, error) {
 			continue
 		}
 		if token.Kind == sqllex.KindParameter {
-			argument, err := runtimeArgument(placeholders, statement, token.Raw, ordinal)
+			argument, err := runtimeArgument(placeholders, statement, token.Raw, next)
 			if err != nil {
 				return nil, err
 			}
 			used[argument] = true
 			result = append(result, argumentTokens(result, statement.Arguments[argument])...)
-			ordinal++
+			next = max(next, argument+1)
 			continue
 		}
 		text := strings.TrimSuffix(strings.TrimPrefix(token.Raw, facts.IdentifierQuote.Open), facts.IdentifierQuote.Close)
@@ -108,21 +108,22 @@ func tokenPair(text string, rest []sqllex.Token, first, second string) bool {
 // Takes placeholders (dialect.Placeholders) which supplies accepted forms.
 // Takes statement (Statement) which holds driver arguments.
 // Takes token (string) which is one placeholder.
-// Takes ordinal (int) which counts anonymous occurrences.
+// Takes next (int) which is the argument after the last one bound so far, which an
+// anonymous placeholder takes, also after a numbered one.
 //
 // Returns int which indexes the observed argument.
 // Returns error when the placeholder cannot be bound.
-func runtimeArgument(placeholders dialect.Placeholders, statement Statement, token string, ordinal int) (int, error) {
+func runtimeArgument(placeholders dialect.Placeholders, statement Statement, token string, next int) (int, error) {
 	reading, ok := placeholders.Read(token)
 	if !ok {
 		return 0, fmt.Errorf("unreadable runtime placeholder %q", token)
 	}
 	argument := reading.Number - 1
-	if reading.Sigil.Kind == dialect.PlaceholderAnonymous {
-		argument = ordinal
-	}
-	if reading.Sigil.Kind == dialect.PlaceholderNamed {
+	switch {
+	case reading.Sigil.Kind == dialect.PlaceholderNamed:
 		argument = slices.IndexFunc(statement.Arguments, func(value Argument) bool { return value.Name == reading.Name })
+	case reading.Number == 0:
+		argument = next
 	}
 	if argument < 0 || argument >= len(statement.Arguments) {
 		return 0, fmt.Errorf("placeholder %q has no argument in %+v", token, statement.Arguments)

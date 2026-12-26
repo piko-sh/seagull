@@ -537,7 +537,7 @@ func (t *tokeniser) readOperator() (token, error) {
 		return current, nil
 	}
 
-	if current, ok := t.readTwoCharOperator(startPosition); ok {
+	if current, ok := t.readTwoOrThreeCharOperator(startPosition); ok {
 		return current, nil
 	}
 
@@ -559,18 +559,22 @@ func (t *tokeniser) readArrowOperator(character byte, startPosition int) (token,
 	return t.emit(tokenArrow, "->", startPosition), true
 }
 
-// readTwoCharOperator matches a two-character operator from the twoCharOperators set.
+// readTwoOrThreeCharOperator matches a two-character operator from the twoCharOperators
+// set, or the null-safe equality <=>.
 //
 // Takes startPosition (int) which is the byte offset recorded on the token.
 //
 // Returns token which is the operator token when one matches.
-// Returns bool which is false when the next two bytes do not form a known two-character
-// operator.
-func (t *tokeniser) readTwoCharOperator(startPosition int) (token, bool) {
+// Returns bool which is false when the next bytes form no such operator.
+func (t *tokeniser) readTwoOrThreeCharOperator(startPosition int) (token, bool) {
 	if t.position+1 >= len(t.input) {
 		return token{}, false
 	}
 
+	if strings.HasPrefix(t.input[t.position:], operatorNullSafeEqual) {
+		t.position += len(operatorNullSafeEqual)
+		return t.emit(tokenOperator, operatorNullSafeEqual, startPosition), true
+	}
 	twoChar := t.input[t.position : t.position+2]
 	if _, ok := twoCharOperators[twoChar]; ok {
 		t.position += 2

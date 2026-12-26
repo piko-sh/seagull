@@ -492,6 +492,15 @@ func TestEachRuntimeCheckPassesGoodCallsAndReportsBrokenCalls(t *testing.T) {
 			}),
 		},
 		{
+			name:        "a batch upsert may send its rows together where the engine applies them in turn",
+			check:       "BatchUpsertsSendEachRowAlone",
+			generations: map[string]*caseResult{caseBatchUpsert: generatedStore()},
+			calls: map[string][]*laneCall{caseBatchUpsert: {called("MergeItems", labelBatch, nil,
+				sent("MergeItems", mergeThrice, positionals("7001", "emittest0002", "7003", "emittest0004", "7005", "emittest0006")...))}},
+			edit:     func(current *subject) { current.suite = &Suite{UpsertsInOrder: []string{current.info.Name}} },
+			expected: knownfailure.Passed(),
+		},
+		{
 			name:     "a count binds the base query's parameter and the filter's",
 			check:    "CountBindsItsArguments",
 			calls:    map[string][]*laneCall{caseBuilder: {called("SearchItems", labelCount, nil, sent("SearchItems", countItems, positionals("7001", "emittest0002")...))}},

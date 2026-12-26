@@ -205,21 +205,16 @@ func BuildEmbedPreAllocStatements(query *gogen.Query) []ast.Stmt {
 
 // BuildEmbedNilCheckStatements generates nil checks for outer-join embeds after scanning.
 //
-// When the sentinel column of the embed scanned as nil, the embed pointer is set to nil
-// (e.g. if row.User.ID == nil then row.User = nil).
+// When the join matched no row, as embedPresence decides, the embed pointer is set to
+// nil, as in `if !row.User.ID.Valid { row.User = nil }`. A group whose columns cannot
+// show a NULL emits no check, and its pre-allocated embed pointer stays non-nil.
 //
-// The sentinel must have a nilable Go type for the generated `field == nil` comparison to
-// compile. Selection uses columnFieldIsNilable, which assumes nullable columns use
-// nilable Go types and checks the spelling of overrides for non-null columns. A
-// `nullable: false` override can therefore cause a column to be skipped as a sentinel. A
-// group with no nilable column emits no nil check (the pre-allocated embed pointer stays
-// non-nil).
-//
+// Takes catalogue (*sqlmodel.Catalogue) which holds the declared columns, or nil.
 // Takes query (*gogen.Query) which defines the output columns and their names.
 //
 // Returns []ast.Stmt which contains the nil-check statements, or nil when there are no
 // outer-join embeds.
-func BuildEmbedNilCheckStatements(query *gogen.Query) []ast.Stmt {
+func BuildEmbedNilCheckStatements(catalogue *sqlmodel.Catalogue, query *gogen.Query) []ast.Stmt {
 	if !hasEmbeddedColumns(query.Analysed) {
 		return nil
 	}
@@ -228,14 +223,16 @@ func BuildEmbedNilCheckStatements(query *gogen.Query) []ast.Stmt {
 		if !group.IsOuter || len(group.Columns) == 0 {
 			continue
 		}
-		sentinel, found := nilableSentinel(query, group.Columns)
-		if !found {
+		embed := goastutil.SelectorExprFrom(goastutil.CachedIdent(goast.IdentRow), group.naming.Field)
+		present := embedPresence(catalogue, query, group.Columns, func(column int) ast.Expr {
+			return goastutil.SelectorExprFrom(embed, query.Naming.ColumnFields[column])
+		})
+		if present == nil {
 			continue
 		}
-		embed := goastutil.SelectorExprFrom(goastutil.CachedIdent(goast.IdentRow), group.naming.Field)
 		statements = append(statements,
 			&ast.IfStmt{
-				Cond: nullTest(goastutil.SelectorExprFrom(embed, query.Naming.ColumnFields[sentinel]), ColumnGoType(query, sentinel)),
+				Cond: absent(present),
 				Body: goastutil.BlockStmt(
 					goastutil.AssignStmt(
 						goastutil.SelectorExprFrom(goastutil.CachedIdent(goast.IdentRow), group.naming.Field),
@@ -362,18 +359,20 @@ func unclaimed(name string, taken map[string]bool) string {
 	return claimed
 }
 
-// nullTest writes the test of whether a nullable value is NULL. That is a Null[T]'s Valid
-// flag negated, or a comparison of a pointer, slice or map with nil.
+// absent writes the opposite of a presence test.
 //
-// Takes value (ast.Expr) which reads the value.
-// Takes goType (gomodel.GoType) which is the value's Go type.
+// Takes present (ast.Expr) which is the test, as embedPresence writes it.
 //
-// Returns ast.Expr which is the test.
-func nullTest(value ast.Expr, goType gomodel.GoType) ast.Expr {
-	if gomodel.IsNullValue(goType) {
-		return &ast.UnaryExpr{Op: token.NOT, X: goastutil.SelectorExprFrom(value, goast.FieldNullValid)}
+// Returns ast.Expr which is the opposite test.
+func absent(present ast.Expr) ast.Expr {
+	comparison, isComparison := present.(*ast.BinaryExpr)
+	if !isComparison {
+		return &ast.UnaryExpr{Op: token.NOT, X: present}
 	}
-	return &ast.BinaryExpr{X: value, Op: token.EQL, Y: goastutil.CachedIdent(goast.IdentNil)}
+	if comparison.Op == token.LOR {
+		return &ast.BinaryExpr{X: absent(comparison.X), Op: token.LAND, Y: absent(comparison.Y)}
+	}
+	return &ast.BinaryExpr{X: comparison.X, Op: token.EQL, Y: comparison.Y}
 }
 
 // presenceTest writes the test of whether a nullable value holds a value. That is a
@@ -390,40 +389,54 @@ func presenceTest(value ast.Expr, goType gomodel.GoType) ast.Expr {
 	return &ast.BinaryExpr{X: value, Op: token.NEQ, Y: goastutil.CachedIdent(goast.IdentNil)}
 }
 
-// nilableSentinel returns the first of a group's columns whose field can be compared
-// against nil.
+// embedPresence writes the test of whether an outer join matched a row for an embed.
 //
+// A column its table declares NOT NULL is NULL only without a match, so the first such
+// column decides alone. Without one, the embed is present when any of its columns holds a
+// value, as a matched row may hold NULL in some of them.
+//
+// Takes catalogue (*sqlmodel.Catalogue) which holds the declared columns, or nil.
 // Takes query (*gogen.Query) which holds the columns.
-// Takes columns ([]int) which are the indices of the group's columns, in order.
+// Takes columns ([]int) which are the indices of the embed's columns, in order.
+// Takes read (func(int) ast.Expr) which reads a column's scanned value.
 //
-// Returns int which is the index of the sentinel column.
-// Returns bool which is true when a nilable column was found.
-func nilableSentinel(query *gogen.Query, columns []int) (int, bool) {
+// Returns ast.Expr which is the test, or nil when no column has a Go type that can hold
+// no value.
+func embedPresence(catalogue *sqlmodel.Catalogue, query *gogen.Query, columns []int, read func(int) ast.Expr) ast.Expr {
+	var present ast.Expr
 	for _, column := range columns {
-		if columnFieldIsNilable(&query.Analysed.OutputColumns[column], query.Types) {
-			return column, true
+		goType := ColumnGoType(query, column)
+		if !gomodel.IsNullValue(goType) && !goTypeNameIsNilable(goType.Name) {
+			continue
+		}
+		test := presenceTest(read(column), goType)
+		if declaredNotNull(catalogue, &query.Analysed.OutputColumns[column]) {
+			return test
+		}
+		if present == nil {
+			present = test
+		} else {
+			present = &ast.BinaryExpr{X: present, Op: token.LOR, Y: test}
 		}
 	}
-	return 0, false
+	return present
 }
 
-// columnFieldIsNilable identifies columns to use in an embed's nil check.
+// declaredNotNull reports whether the table an output column is read from directly
+// declares the column NOT NULL. A column read through a CTE or a derived table is not
+// counted, as a join inside it may have made the column NULL.
 //
-// It assumes nullable columns use nilable Go types and otherwise checks the spelling of
-// an explicit Go type override. It does not inspect the query's type mapping table.
+// Takes catalogue (*sqlmodel.Catalogue) which holds the declared columns, or nil.
+// Takes output (*sqlmodel.OutputColumn) which is the column.
 //
-// Takes column (*sqlmodel.OutputColumn) which is the column to inspect.
-// Takes types (gomodel.GoTypeResolver) which resolves SQL types to Go types.
-//
-// Returns bool which is true when the column's field can be compared against nil.
-func columnFieldIsNilable(column *sqlmodel.OutputColumn, types gomodel.GoTypeResolver) bool {
-	if column.Nullable {
-		return true
+// Returns bool which is true for such a column.
+func declaredNotNull(catalogue *sqlmodel.Catalogue, output *sqlmodel.OutputColumn) bool {
+	source := output.Origin.Table
+	if catalogue == nil || output.Origin.Column == "" || !strings.EqualFold(output.SourceTable, source.Name) {
+		return false
 	}
-	if chosen := gomodel.OutputOverride(types, column); chosen != nil {
-		return goTypeNameIsNilable(chosen.Name)
-	}
-	return false
+	column := catalogue.FindColumn(source.Schema, source.Name, output.Origin.Column)
+	return column != nil && !column.Nullable
 }
 
 // goTypeNameIsNilable reports whether a Go type name denotes a nil-comparable type.

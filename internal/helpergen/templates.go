@@ -28,6 +28,7 @@ var templates = []Template{
 	helpersSortableTemplate,
 	helpersConvertStringsTemplate,
 	helpersErrorWrappingTemplate,
+	helpersCompleteBatchesTemplate,
 	helpersNullTemplate,
 	helpersScanNumbersTemplate,
 	helpersScanTextTemplate,

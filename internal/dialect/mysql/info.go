@@ -78,6 +78,7 @@ var (
 		Execution:  dialect.PlaceholderSigil{Prefix: "?", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderAnonymous},
 		Positional: dialect.PlaceholderSigil{},
 		NamePrefix: "",
+		CountsBare: false,
 	}
 
 	// paginationSyntax is how MySQL writes a row limit and an offset, using LIMIT and

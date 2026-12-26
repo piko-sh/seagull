@@ -43,7 +43,6 @@ const (
 	status TEXT NOT NULL,
 	queue TEXT NOT NULL
 );`
-
 	optionalSliceQueriesSQL = `-- sgl.query(name: ListJobsByOptionalStatuses, command: many)
 -- :statuses as sgl.param(kind: slice)
 SELECT id, status FROM jobs
@@ -74,7 +73,6 @@ SELECT id, status FROM jobs
 WHERE status IN (:statuses) OR :statuses IS NULL
 ORDER BY id;
 `
-
 	optionalSliceRunnerSource = `package main
 
 import (

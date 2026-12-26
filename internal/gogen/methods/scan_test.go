@@ -19,6 +19,7 @@
 package methods
 
 import (
+	"go/ast"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -26,6 +27,7 @@ import (
 
 	"seagull.sh/seagull/internal/dialect"
 	"seagull.sh/seagull/internal/gogen"
+	"seagull.sh/seagull/internal/gogen/goast"
 	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/gotypes"
 	"seagull.sh/seagull/internal/sqlmodel"
@@ -386,4 +388,67 @@ func TestGroupedLocalsReadRawColumnsAndConvertThemAfterTheScan(t *testing.T) {
 
 	require.Contains(t, source, "rows.Scan(&"+locals[0]+", &raw.Fields, &"+locals[2]+")")
 	require.Contains(t, source, "if err := sglReadNativeColumn(&"+locals[1]+", raw.Fields); err != nil {")
+}
+
+func TestEmbedPresenceReadsTheColumnsThatTellAMatchApart(t *testing.T) {
+	t.Parallel()
+
+	catalogue := &sqlmodel.Catalogue{DefaultSchema: "public", Schemas: map[string]*sqlmodel.Schema{"public": {
+		Name: "public",
+		Tables: map[string]*sqlmodel.Table{"items": {Name: "items", Columns: []sqlmodel.Column{
+			{Name: "id"}, {Name: "title", Nullable: true}, {Name: "body", Nullable: true},
+		}}},
+	}}}
+	column := func(name, source string, nullable bool) sqlmodel.OutputColumn {
+		output := embeddedColumn(name, "items", true)
+		output.SourceTable = source
+		output.Nullable = nullable
+		output.Origin = sqlmodel.ColumnOrigin{Table: sqlmodel.TableName{Schema: "public", Name: "items"}, Column: name}
+		return output
+	}
+
+	testCases := []struct {
+		name      string
+		catalogue *sqlmodel.Catalogue
+		present   string
+		absent    string
+		columns   []sqlmodel.OutputColumn
+	}{
+		{name: "a declared NOT NULL column decides alone", catalogue: catalogue, present: "id != nil", absent: "id == nil",
+			columns: []sqlmodel.OutputColumn{column("title", "items", true), column("id", "items", true)}},
+		{name: "any value decides without one", catalogue: catalogue, present: "title != nil || body != nil", absent: "title == nil && body == nil",
+			columns: []sqlmodel.OutputColumn{column("title", "items", true), column("body", "items", true)}},
+		{name: "a derived table may hold NULL in it", catalogue: catalogue, present: "title != nil || id != nil", absent: "title == nil && id == nil",
+			columns: []sqlmodel.OutputColumn{column("title", "derived", true), column("id", "derived", true)}},
+		{name: "no schema is known", catalogue: nil, present: "title != nil || id != nil", absent: "title == nil && id == nil",
+			columns: []sqlmodel.OutputColumn{column("title", "items", true), column("id", "items", true)}},
+		{name: "no column can be NULL", catalogue: catalogue, present: "", absent: "",
+			columns: []sqlmodel.OutputColumn{column("id", "items", false)}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			query := queryFor(t, runtimeEmission(), &sqlmodel.AnalysedQuery{
+				Name: "ListItems", Filename: "items.sql", Command: sqlmodel.QueryCommandMany,
+				OutputColumns: testCase.columns, Template: template(text("SELECT 1")),
+			})
+			indices := make([]int, len(testCase.columns))
+			for index := range indices {
+				indices[index] = index
+			}
+
+			present := embedPresence(testCase.catalogue, query, indices, func(index int) ast.Expr {
+				return goastutil.CachedIdent(testCase.columns[index].Name)
+			})
+			if testCase.present == "" {
+				require.Nil(t, present)
+				return
+			}
+			require.Equal(t, []string{testCase.present, testCase.absent}, renderExpressions(t, []ast.Expr{present, absent(present)}))
+		})
+	}
+
+	valid := goastutil.SelectorExpr("id", goast.FieldNullValid)
+	require.Equal(t, []string{"!id.Valid"}, renderExpressions(t, []ast.Expr{absent(valid)}))
 }

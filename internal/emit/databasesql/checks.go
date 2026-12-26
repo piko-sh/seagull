@@ -95,16 +95,7 @@ func (emitter *Emitter) problems(request *emit.Request, profile *driverProfile, 
 		problems = append(problems, checkRewrite(query)...)
 	}
 	for _, query := range request.Queries {
-		if query.Command != sqlmodel.QueryCommandBatch && query.Command != sqlmodel.QueryCommandCopyFrom {
-			continue
-		}
-		shape := emitkit.CheckBatch(query, emitkit.BatchRows, emitkit.BindLimit{
-			Form: request.Dialect.Placeholders.Execution, Limit: batchLimit(&request.Dialect, profile),
-		})
-		if problem, refused := upsertingCopy(profile, request, query); refused && len(shape) == 0 {
-			shape = append(shape, problem)
-		}
-		problems = append(problems, shape...)
+		problems = append(problems, batchProblems(request, profile, query)...)
 	}
 	for _, query := range request.Queries {
 		problems = append(problems, profile.enums.Problems(request, query, sqlLists, "the "+profile.module+" driver behind database/sql")...)
@@ -115,6 +106,30 @@ func (emitter *Emitter) problems(request *emit.Request, profile *driverProfile, 
 		problems = append(problems, unbindableCompositeArrays(profile, request, query)...)
 		problems = append(problems, unbindableNullElements(profile, query)...)
 		problems = append(problems, unbindableHeldElements(profile, query)...)
+	}
+	return problems
+}
+
+// batchProblems checks the rows a batch or copyfrom query sends.
+//
+// Takes request (*emit.Request) which holds the dialect's facts.
+// Takes profile (*driverProfile) which is the driver's profile.
+// Takes query (*sqlmodel.AnalysedQuery) which is the query.
+//
+// Returns []emit.Problem which holds the problems, or nil for any other command.
+func batchProblems(request *emit.Request, profile *driverProfile, query *sqlmodel.AnalysedQuery) []emit.Problem {
+	if query.Command != sqlmodel.QueryCommandBatch && query.Command != sqlmodel.QueryCommandCopyFrom {
+		return nil
+	}
+	problems := emitkit.CheckBatch(query, emitkit.BatchRows, emitkit.BindLimit{
+		Form: request.Dialect.Placeholders.Execution, Limit: batchLimit(&request.Dialect, profile),
+	})
+	if problem, refused := upsertingCopy(profile, request, query); refused && len(problems) == 0 {
+		problems = append(problems, problem)
+	}
+	problems = append(problems, emitkit.CheckComplete(query)...)
+	if problem, refused := miscountedBatch(profile, request, query); refused {
+		problems = append(problems, problem)
 	}
 	return problems
 }
@@ -142,6 +157,28 @@ func upsertingCopy(profile *driverProfile, request *emit.Request, query *sqlmode
 		Message: "command: copyfrom sends its rows in chunks that share one statement, and this engine does not apply an " +
 			"upsert's rows one by one: a key repeated within a chunk fails or keeps only its first row, depending on where " +
 			"the chunks fall; use command: batch, which runs the statement for each row in turn",
+		Severity: diag.SeverityError,
+	}, true
+}
+
+// miscountedBatch refuses complete: true on a batch that updates the rows already there,
+// for an engine that does not count each of them once.
+//
+// Takes profile (*driverProfile) which says how the engine counts the rows of an upsert.
+// Takes request (*emit.Request) which holds the dialect.
+// Takes query (*sqlmodel.AnalysedQuery) which is the query.
+//
+// Returns emit.Problem which describes the refusal.
+// Returns bool which is true when the query is refused.
+func miscountedBatch(profile *driverProfile, request *emit.Request, query *sqlmodel.AnalysedQuery) (emit.Problem, bool) {
+	if !query.Complete || !profile.miscountsUpserts || !emitkit.UpdatesConflictingRows(query, &request.Dialect.Lexical) {
+		return emit.Problem{}, false
+	}
+	return emit.Problem{
+		Query: query,
+		Code:  diag.CodeEmitterUnsupported,
+		Message: "command: batch with complete: true compares the number of rows the statements changed, but this engine " +
+			"counts two rows for each row an upsert updates and none for a row it leaves unchanged; leave complete out",
 		Severity: diag.SeverityError,
 	}, true
 }
@@ -446,19 +483,26 @@ func unreportedResult(profile *driverProfile, query *sqlmodel.AnalysedQuery) (em
 		return emit.Problem{}, false
 	}
 	var returns string
+	instead := "use command: exec"
 	switch query.Command {
 	case sqlmodel.QueryCommandExecRows:
 		returns = "returns the number of rows the statement changed"
 	case sqlmodel.QueryCommandExecResult:
 		returns = "returns the sql.Result counting the rows the statement changed"
+	case sqlmodel.QueryCommandBatch:
+		if !query.Complete {
+			return emit.Problem{}, false
+		}
+		returns = "with complete: true compares the number of rows the statements changed"
+		instead = "leave complete out"
 	default:
 		return emit.Problem{}, false
 	}
 	return emit.Problem{
 		Query: query,
 		Code:  diag.CodeEmitterUnsupported,
-		Message: fmt.Sprintf("command: %s %s, which the %s driver behind database/sql does not report; use command: exec",
-			query.Command, returns, profile.module),
+		Message: fmt.Sprintf("command: %s %s, which the %s driver behind database/sql does not report; %s",
+			query.Command, returns, profile.module, instead),
 		Severity: diag.SeverityError,
 	}, true
 }

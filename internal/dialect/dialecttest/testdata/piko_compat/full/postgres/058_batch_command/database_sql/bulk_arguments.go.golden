@@ -6,7 +6,6 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	unsafe "unsafe"
 )
 
 const (
@@ -51,7 +50,7 @@ func pikoBulkColumn[R, T any](args []any, rows []R, slot, width int, read func(R
 func pikoBulkStoreSharedText(args []any, slot, width int, texts *[pikoBulkBlockSize]string) bool {
 	first := texts[0]
 	if first == "" || slices.ContainsFunc(texts[1:], func(text string) bool {
-		return len(text) != len(first) || unsafe.StringData(text) != unsafe.StringData(first)
+		return text != first
 	}) {
 		return false
 	}

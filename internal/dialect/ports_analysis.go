@@ -19,6 +19,8 @@
 package dialect
 
 import (
+	"context"
+
 	"seagull.sh/seagull/internal/dialect/ast"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
@@ -254,4 +256,20 @@ type OperatorRequirementPort interface {
 	// Returns OperatorRequirement which is the zero value for an operator the engine has
 	// built in.
 	OperatorRequirement(operator string, left, right sqlmodel.SQLType) OperatorRequirement
+}
+
+// ArgumentReadingPort shows how a function's body reads the arguments it declares without
+// a type, so a placeholder passed to one takes the type the body gives it.
+type ArgumentReadingPort interface {
+	// ArgumentReadingQuery returns the query a function runs, with a numbered placeholder
+	// where it reads an untyped argument. The placeholder's number is the argument's
+	// one-based position.
+	//
+	// Takes function (*sqlmodel.Function) which is the function. The method does not change
+	// it.
+	//
+	// Returns string which is the query.
+	// Returns bool which is false when the function runs no query or reads no untyped
+	// argument.
+	ArgumentReadingQuery(ctx context.Context, function *sqlmodel.Function) (string, bool)
 }

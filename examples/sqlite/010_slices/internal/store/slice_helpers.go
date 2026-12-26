@@ -39,9 +39,7 @@ func sglSplice(query string, lists ...sglListExpansion) string {
 	var statement sglStatement
 	statement.query = query
 	statement.builder.Grow(size)
-	for _, list := range lists {
-		sglExpandAt(&statement, list.mark, list.first, list.count)
-	}
+	sglExpandCounted(&statement, lists)
 	statement.copyTo(len(query))
 	return statement.builder.String()
 }
@@ -76,4 +74,23 @@ func sglExpandAt(statement *sglStatement, mark sglListMark, first, count int) {
 	statement.copyTo(mark.Start)
 	sglWriteList(&statement.builder, first, count)
 	statement.cursor = mark.End
+}
+
+func sglExpandCounted(statement *sglStatement, lists []sglListExpansion) {
+	largest := 0
+	for _, list := range lists {
+		if list.count == 0 || list.first <= largest {
+			sglExpandAt(statement, list.mark, list.first, list.count)
+			continue
+		}
+		statement.copyTo(list.mark.Start)
+		statement.builder.WriteString("(" + "?")
+		statement.builder.WriteString(strconv.Itoa(list.first))
+		for range list.count - 1 {
+			statement.builder.WriteString("," + "?")
+		}
+		statement.builder.WriteByte(')')
+		statement.cursor = list.mark.End
+		largest = list.first + list.count - 1
+	}
 }

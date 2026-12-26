@@ -119,3 +119,33 @@ func TestListNullSplicesPredicatesAlongsideExpandedLists(t *testing.T) {
 		})
 	}
 }
+
+func TestExpandCountedNumbersOnlyTheFirstPlaceholderOfAList(t *testing.T) {
+	t.Parallel()
+
+	const sql = "a IN (#2) AND b IN (#3) AND c = #1"
+	left := sglListMark{Empty: "IN (NONE)", Operator: 2, Start: 5, End: 9}
+	right := sglListMark{Empty: "IN (NONE)", Operator: 16, Start: 19, End: 23}
+
+	testCases := []struct {
+		name  string
+		want  string
+		lists []sglListExpansion
+	}{
+		{name: "lists in number order", want: "a IN (#2,#,#) AND b IN (#5,#) AND c = #1", lists: []sglListExpansion{sglList(left, 2, 3), sglList(right, 5, 2)}},
+		{name: "a list after a larger number keeps its numbers", want: "a IN (#4,#) AND b IN (#2,#3) AND c = #1", lists: []sglListExpansion{sglList(left, 4, 2), sglList(right, 2, 2)}},
+		{name: "a repeated list keeps its numbers", want: "a IN (#2,#) AND b IN (#2,#3) AND c = #1", lists: []sglListExpansion{sglList(left, 2, 2), sglList(right, 2, 2)}},
+		{name: "an empty list and one element", want: "a IN (NONE) AND b IN (#2) AND c = #1", lists: []sglListExpansion{sglList(left, 2, 0), sglList(right, 2, 1)}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var statement sglStatement
+			statement.begin(sql, 0)
+			sglExpandCounted(&statement, testCase.lists)
+
+			require.Equal(t, testCase.want, statement.String())
+		})
+	}
+}

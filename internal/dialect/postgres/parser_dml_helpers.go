@@ -297,13 +297,17 @@ func (p *parser) resolveContextFromPrecedingOperator(parameterPosition int) (sql
 // Takes parameterPosition (int) which is the parameter's token index.
 //
 // Returns sqlmodel.ParameterContext which is ParameterContextComparison when such an
-// operator and column precede or follow the parameter, or ParameterContextUnknown.
+// operator and column precede or follow the parameter, or ParameterContextUnknown. A sign
+// after a keyword, as in LIMIT +$1, has no column before it.
 // Returns *ast.ColumnReference which is the column beside the operator, or nil.
 func (p *parser) resolvePartnerOperandContext(parameterPosition int) (sqlmodel.ParameterContext, *ast.ColumnReference) {
 	if parameterPosition < 2 {
 		return p.resolveFollowingOperandContext(parameterPosition)
 	}
 	previousToken := p.Tokens[parameterPosition-1]
+	if dialectkit.SignFollowsKeyword(&p.Cursor, parameterPosition-1, tokenIdentifier, signedOperandKeywords...) {
+		return p.resolveFollowingOperandContext(parameterPosition)
+	}
 	if previousToken.Kind == tokenStar || (previousToken.Kind == tokenOperator &&
 		(isArithmeticOperator(previousToken.Value) || slices.Contains(oneTypeOperators, previousToken.Value))) {
 		columnReference := p.extractColumnReference(parameterPosition - 2)

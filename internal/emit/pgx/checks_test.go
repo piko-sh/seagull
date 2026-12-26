@@ -19,6 +19,8 @@
 package pgx_test
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -373,6 +375,39 @@ func TestCheckRefusesAValueWhoseTypeNestsDeeperThanGeneratedCodeFollows(t *testi
 				testCase.want[index].Query = query
 			}
 			require.Equal(t, testCase.want, problems)
+		})
+	}
+}
+
+func TestCheckRefusesACompleteBatchWhoseItemsWriteAnyNumberOfRows(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name      string
+		statement string
+		refused   bool
+	}{
+		{name: "an insert", statement: "INSERT INTO items (id, mood) VALUES ($1, $2);"},
+		{name: "an upsert", statement: "INSERT INTO items (id, mood) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET mood = EXCLUDED.mood;"},
+		{name: "an update", statement: "UPDATE items SET mood = $2 WHERE id = $1;", refused: true},
+		{name: "a delete", statement: "DELETE FROM items WHERE id = $1 AND mood = $2;", refused: true},
+		{name: "a returning clause", statement: "INSERT INTO items (id, mood) VALUES ($1, $2) RETURNING id;", refused: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			files, diagnostics := checkPgx(t, app.DefaultPreset(), "-- sgl.query(WriteItems, batch, complete: true)\n"+testCase.statement+"\n")
+
+			if !testCase.refused {
+				require.Empty(t, diagnostics)
+				require.Contains(t, files["items.sql.go"], "sglCompleteBatch(")
+				return
+			}
+			require.Empty(t, files)
+			require.True(t, slices.ContainsFunc(diagnostics, func(diagnostic diag.SourceError) bool {
+				return diagnostic.Code == diag.CodeEmitterUnsupported && strings.Contains(diagnostic.Message, "complete: true")
+			}), "%v", diagnostics)
 		})
 	}
 }

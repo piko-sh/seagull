@@ -38,7 +38,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "excluded",
-        "Nullable": true,
         "Number": 1,
         "SQLType": {
           "Category": "text",

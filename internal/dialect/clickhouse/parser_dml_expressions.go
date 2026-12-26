@@ -87,7 +87,7 @@ const (
 
 var (
 	// comparisonOperators are the comparison operators, which yield a boolean.
-	comparisonOperators = map[string]bool{"=": true, "==": true, "<": true, ">": true, "<=": true, ">=": true, "<>": true, "!=": true}
+	comparisonOperators = map[string]bool{"=": true, "==": true, "<": true, ">": true, "<=": true, ">=": true, "<>": true, "!=": true, operatorNullSafeEqual: true}
 
 	// additiveOperators are the operators at the additive level, for addition, subtraction
 	// and concatenation.
@@ -215,18 +215,14 @@ func (p *parser) parseNotExpression() ast.Expression {
 }
 
 // parseComparisonExpression parses a comparison or membership test on an operand, which
-// is a comparison operator, IS [NOT] NULL, [NOT] BETWEEN, [NOT] LIKE or ILIKE, and
-// [GLOBAL] [NOT] IN.
+// is a comparison operator, IS [NOT] NULL, IS [NOT] DISTINCT FROM, [NOT] BETWEEN, [NOT]
+// LIKE or ILIKE, and [GLOBAL] [NOT] IN.
 //
 // Returns ast.Expression which is the test, or the operand alone when none follows.
 func (p *parser) parseComparisonExpression() ast.Expression {
 	left := p.parseAdditiveExpression()
 	if p.MatchKeyword("IS") {
-		negated := p.MatchKeyword(kwNot)
-		if !p.MatchKeyword(keywordNull) {
-			return &ast.UnknownExpression{}
-		}
-		return &ast.IsNullExpression{Inner: left, Negated: negated}
+		return p.parseIsSuffix(left)
 	}
 	saved := p.Position
 	p.MatchKeyword(kwGlobal)
@@ -249,6 +245,27 @@ func (p *parser) parseComparisonExpression() ast.Expression {
 		return &ast.ComparisonExpression{Left: left, Operator: current.Value, Right: p.parseAdditiveExpression(), Quantifier: ""}
 	}
 	return left
+}
+
+// parseIsSuffix parses what follows IS, which is [NOT] NULL or [NOT] DISTINCT FROM with
+// the operand compared.
+//
+// Takes left (ast.Expression) which is the operand before IS.
+//
+// Returns ast.Expression which is the test.
+func (p *parser) parseIsSuffix(left ast.Expression) ast.Expression {
+	negated := p.MatchKeyword(kwNot)
+	if p.MatchKeyword(keywordNull) {
+		return &ast.IsNullExpression{Inner: left, Negated: negated}
+	}
+	if !p.MatchKeyword(keywordDistinct) || !p.MatchKeyword(kwFrom) {
+		return &ast.UnknownExpression{}
+	}
+	operator := operatorDistinctFrom
+	if negated {
+		operator = operatorNotDistinctFrom
+	}
+	return &ast.ComparisonExpression{Left: left, Operator: operator, Right: p.parseAdditiveExpression(), Quantifier: ""}
 }
 
 // parseInList parses the right-hand side of IN. It may be a parenthesised list of values,

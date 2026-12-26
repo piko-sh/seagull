@@ -282,7 +282,7 @@ func readsAsParameter(rules sqllex.Rules, text string) bool {
 //
 // Returns placeholderCount which says what they bind.
 func countPlaceholders(scan statementScan, info *dialect.Info) placeholderCount {
-	accepted := dialect.Placeholders{NamePrefix: info.Placeholders.NamePrefix, Execution: info.Placeholders.Execution,
+	accepted := dialect.Placeholders{CountsBare: info.Placeholders.CountsBare, NamePrefix: info.Placeholders.NamePrefix, Execution: info.Placeholders.Execution,
 		Positional: info.Placeholders.Positional, Sigils: []dialect.PlaceholderSigil{info.Placeholders.Execution, info.Placeholders.PositionalForm()}}
 	count := placeholderCount{numbers: make(map[int]bool), names: make(map[string]bool), foreign: nil, forms: nil, anonymous: 0}
 	for _, token := range scan.tokens {

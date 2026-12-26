@@ -21,7 +21,7 @@ For database/sql and native ClickHouse, use an INSERT with one VALUES row contai
 INSERT INTO readings (station, minute, height_cm, note) VALUES (?, ?, ?, ?);
 ```
 
-Run `sgl vet` and `sgl generate`. database/sql repeats the VALUES row in statements sized to the bind limit, but an upsert or another clause after VALUES can require one statement per item. A row that alone binds more variables than one statement allows is refused at generation with [Q060](../reference/diagnostics.md#q060). If that happens, insert fewer columns per statement, or move values every row shares into the SQL. An empty input slice sends nothing.
+Run `sgl vet` and `sgl generate`. database/sql repeats the VALUES row in statements sized to the bind limit. An upsert can need [one statement per item](../reference/query-commands.md#batch-execution), depending on the engine. A row that alone binds more variables than one statement allows is refused at generation with [Q060](../reference/diagnostics.md#q060). If that happens, insert fewer columns per statement, or move values every row shares into the SQL. An empty input slice sends nothing. When MySQL or MariaDB runs outside strict mode, an INSERT of several rows stores the default of a `NOT NULL` column given NULL, with a warning, where an INSERT of one row fails.
 
 pgx queues all statements in one batch. A plain INSERT whose values are distinct placeholders groups rows within the bind limit. Other statements, including an UPDATE, DELETE or upsert, run once per item. Choose a row-returning command when the caller needs result rows.
 
@@ -45,6 +45,17 @@ These readings have no note, so `Note` keeps its nil value. Pass the slice to th
 ```
 
 A successful call means all its statements completed. A database/sql call can contain several statements, so a later failure can leave earlier chunks committed. Retrying the complete input can then repeat those writes. With the preset's `WrapErrors` set, the error names the row its failing statement starts at, counted from zero (`sgl: RecordReadings: the statement starting at row 499: ...`), so the rows before it are the ones already written. A pgx batch returns the first failing statement's error, or the error pgx reports when it closes the batch, such as a deferred constraint failing at commit.
+
+## Return an error when a row was not written
+
+Set `complete: true` when every input must be written.
+
+```sql
+-- sgl.query(RecordReadings, batch, complete: true)
+INSERT INTO readings (station, minute, height_cm, note) VALUES (?, ?, ?, ?);
+```
+
+The method returns an error that matches `store.ErrSglIncompleteBatch` when the database wrote a different number of rows from the number of inputs. It compares only the totals, so it cannot say which input is missing. The statements have run by then, so call the method in a transaction when the other rows must not stay. Leave `complete` out for an INSERT that skips rows on purpose, such as one with `ON CONFLICT DO NOTHING`. Some engines and statements [do not support it](../reference/query-commands.md#batch-execution).
 
 ## Make the complete write atomic when required
 

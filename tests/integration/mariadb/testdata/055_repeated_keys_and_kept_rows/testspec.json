@@ -1,0 +1,3 @@
+{
+  "description": "A batch upsert that repeats a key within one statement applies its rows in turn; a complete batch counts plain rows; blobs of streamed rows stay as they were after the stream moves on; RunInTx returns only the callback's error once the context has ended."
+}

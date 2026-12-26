@@ -69,6 +69,8 @@ AnalysedQuery: |- # Kind: Struct
       ReadOnly bool
       // Field
       Optional bool
+      // Field
+      Complete bool
   }
 CheckerPort: |- # Kind: Interface
   interface {
@@ -424,6 +426,8 @@ Style: |- # Kind: Struct
       NullablePointers bool
       // Field
       ReuseModels bool
+      // Field
+      AlignFields bool
       // Field
       DocComments bool
       // Field

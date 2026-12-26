@@ -114,23 +114,17 @@ func (r *TypeResolver) conflictingUse(
 		existing.Name, typeLabel(known), typeLabel(sqlType), typeLabel(existing.SQLType))
 }
 
-// typeFlatParameter types one use of a parameter of the query's own clauses against the
-// query's scope, or the scope of a compound arm where the query's cannot, nullable where
-// COALESCE falls back from it.
+// typeFlatParameter types one use of a parameter of the query's own clauses, nullable
+// where COALESCE falls back from it.
 //
 // Takes raw (ast.RawParameterReference) which is the use.
-// Takes flat (flatParameterPass) which holds the scopes.
+// Takes scope (*ScopeChain) which is the scope the use's column is read in.
 //
 // Returns sqlmodel.SQLType which is the type the use expects.
 // Returns bool which is true when the parameter may be NULL there.
 // Returns error which is the problem typing it, or nil.
-func (r *TypeResolver) typeFlatParameter(ctx context.Context, raw ast.RawParameterReference, flat flatParameterPass) (sqlmodel.SQLType, bool, error) {
-	sqlType, nullable, resolveError := r.resolveParameterType(ctx, raw, flat.scope)
-	if resolveError != nil {
-		if armType, armNullable, found := r.resolveParameterInArms(ctx, raw, flat.armScopes); found {
-			sqlType, nullable, resolveError = armType, armNullable, nil
-		}
-	}
+func (r *TypeResolver) typeFlatParameter(ctx context.Context, raw ast.RawParameterReference, scope *ScopeChain) (sqlmodel.SQLType, bool, error) {
+	sqlType, nullable, resolveError := r.resolveParameterType(ctx, raw, scope)
 	if compared, found := r.params.compared.values[raw.Number]; found && compared.nullable {
 		nullable = true
 	}

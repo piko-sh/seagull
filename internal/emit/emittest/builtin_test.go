@@ -86,12 +86,13 @@ func TestDatabaseSQLEmitterConforms(t *testing.T) {
 
 	dialects, corpora := suiteDialects(t, "postgres", "cockroachdb", "timescaledb", "mysql", "mariadb", "sqlite", "duckdb", "clickhouse", "martian")
 	emittest.Run(t, emittest.Suite{
-		Name:          "database/sql",
-		New:           func(*dialect.Facts) emit.EmitterPort { return databasesql.New() },
-		Dialects:      dialects,
-		Corpora:       corpora,
-		Harness:       emittest.DatabaseSQL(),
-		KnownFailures: sharedKnownFailures,
+		Name:           "database/sql",
+		New:            func(*dialect.Facts) emit.EmitterPort { return databasesql.New() },
+		Dialects:       dialects,
+		Corpora:        corpora,
+		Harness:        emittest.DatabaseSQL(),
+		UpsertsInOrder: []string{"sqlite", "mysql", "mariadb"},
+		KnownFailures:  sharedKnownFailures,
 	})
 }
 

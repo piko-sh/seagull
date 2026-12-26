@@ -72,10 +72,11 @@ var (
 // type the enums' direction fields use is declared once per package, in sortable.go.
 //
 // Takes query (*gogen.Query) which is the dynamic query.
+// Takes aligned (bool) which orders the struct's fields to take less memory.
 //
 // Returns []ast.Decl which holds the params struct and any enum declarations.
-func BuildDynamicDeclarations(query *gogen.Query) []ast.Decl {
-	declarations := []ast.Decl{buildDynamicParamsStruct(query)}
+func BuildDynamicDeclarations(query *gogen.Query, aligned bool) []ast.Decl {
+	declarations := []ast.Decl{buildDynamicParamsStruct(query, aligned)}
 	if sortable := findSortableParameter(query.Analysed); sortable != nil {
 		declarations = append(declarations, buildOrderByEnum(query, sortable.SortableColumns)...)
 	}
@@ -135,9 +136,10 @@ func Prelude(query *gogen.Query) (*methods.Prelude, error) {
 // their mapped or overridden Go types.
 //
 // Takes query (*gogen.Query) which is the dynamic query.
+// Takes aligned (bool) which orders the fields to take less memory.
 //
 // Returns ast.Decl which holds the params struct type declaration.
-func buildDynamicParamsStruct(query *gogen.Query) ast.Decl {
+func buildDynamicParamsStruct(query *gogen.Query, aligned bool) ast.Decl {
 	parameters := query.Analysed.Parameters
 	fields := make([]*ast.Field, 0, len(parameters)+1)
 	for index := range parameters {
@@ -159,7 +161,7 @@ func buildDynamicParamsStruct(query *gogen.Query) ast.Decl {
 			fields = append(fields, goastutil.Field(field, methods.ParameterType(query, parameter)))
 		}
 	}
-	return goastutil.GenDeclType(query.Naming.Params, goastutil.StructType(fields...))
+	return goast.StructDecl(query.Naming.Params, fields, aligned)
 }
 
 // buildParamsInitStatements generates inline default and clamping statements for limit

@@ -153,7 +153,9 @@ func TestCopyFromRepeatsTheValuesRowInEachPlaceholderForm(t *testing.T) {
 				return birdsUpsertAs(t, &sqliteInfo, sqlmodel.QueryCommandCopyFrom, "", "")
 			},
 			wants: []string{
-				`values.WriteString("(?")`,
+				`values.WriteString("), ?")`,
+				"values.Write(strconv.AppendInt(digits[:0], int64(i*2+1), 10))",
+				"if len(chunk) == 1 {",
 				"for offset := 0; offset < len(params); offset += 499 {",
 			},
 		},
@@ -292,4 +294,34 @@ func TestBatchRefusesARowBindingMoreThanAStatementAllows(t *testing.T) {
 
 	require.ErrorContains(t, err, "query InsertBirds binds 1000 arguments in each row, more than the 999 one statement binds")
 	require.Nil(t, files)
+}
+
+func TestAnUpsertSharesAStatementUnlessAnExpressionReadsBetweenItsRows(t *testing.T) {
+	t.Parallel()
+
+	info := dialect.Wrap(sqlite.New()).Info()
+	testCases := []struct {
+		name   string
+		update string
+		alone  bool
+	}{
+		{name: "the inserted value", update: "excluded.name"},
+		{name: "a list of values", update: "CASE WHEN birds.name IN ('a', 'b') THEN 'c' ELSE 'd' END"},
+		{name: "a function without arguments", update: "random()"},
+		{name: "a subquery", update: "(SELECT max(name) FROM birds)", alone: true},
+		{name: "a table as a list", update: "CASE WHEN birds.name IN kept THEN 'c' ELSE 'd' END", alone: true},
+		{name: "the count of changes", update: "total_changes()", alone: true},
+		{name: "the last inserted row", update: "last_insert_rowid()", alone: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := emitBatch(t, info, birdsBatch(t, &info, sqlmodel.QueryCommandBatch, templateText("INSERT INTO birds (id, name) VALUES "),
+				templateRow(templateText("("), templateParameter(0, ""), templateText(", "), templateParameter(1, ""), templateText(")")),
+				templateText(" ON CONFLICT (id) DO UPDATE SET name = "+testCase.update)))
+
+			require.Equal(t, testCase.alone, strings.Contains(source, "offset += 1\n") || strings.Contains(source, "offset += 1 "), source)
+		})
+	}
 }

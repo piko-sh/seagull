@@ -49,7 +49,7 @@ func (p *parser) consumeExpressionTrackingParamsCommaAware(
 	depth := 0
 	for !p.AtEnd() {
 		current := p.Current()
-		if depth == 0 && tokenIsTopLevelStop(current, stopKeywords) {
+		if depth == 0 && p.atTopLevelStop(stopKeywords) {
 			return
 		}
 		if current.Kind == tokenClickHouseParam {

@@ -77,6 +77,7 @@ var (
 			Type:      pgxType("Tx"),
 			Parameter: "tx",
 			Begin:     "Begin",
+			Ended:     pgxType("ErrTxClosed"),
 			Source: emitkit.DBTXParameter{
 				Name:     "pool",
 				Type:     gomodel.GoType{Composite: nil, Package: "", Name: identDBTX},
@@ -125,19 +126,22 @@ var pgxEnums = gogen.EnumStrings{
 // pgxBulk selects the row protocol for each bulk query.
 //
 // Takes info (*dialect.Facts) which supplies the dialect's SQL and binding limits.
+// Takes vocabulary (gogen.Vocabulary) which names the generated helpers.
 //
 // Returns gogen.BulkStrategy which selects the batch and copy paths for pgx.
-func pgxBulk(info *dialect.Facts) gogen.BulkStrategy {
+func pgxBulk(info *dialect.Facts, vocabulary gogen.Vocabulary) gogen.BulkStrategy {
 	return gogen.BulkStrategy{
 		{Name: "queued multi-row insert", Commands: []sqlmodel.QueryCommand{sqlmodel.QueryCommandBatch}, Statement: gogen.BulkStatementRepeatsRow,
 			Eligible: func(query *gogen.Query) bool { return canQueueChunks(query, info) },
-			Method:   func(query *gogen.Query) (ast.Decl, error) { return declaration(buildChunkedBatch(query, info)) }},
+			Method: func(query *gogen.Query) (ast.Decl, error) {
+				return declaration(buildChunkedBatch(query, vocabulary, info))
+			}},
 		{
 			Name:      "queued rows",
 			Commands:  []sqlmodel.QueryCommand{sqlmodel.QueryCommandBatch},
 			Eligible:  nil,
 			Statement: gogen.BulkStatementAsIs,
-			Method:    func(query *gogen.Query) (ast.Decl, error) { return declaration(buildBatchMethod(query)) },
+			Method:    func(query *gogen.Query) (ast.Decl, error) { return declaration(buildBatchMethod(query, vocabulary)) },
 		},
 		{
 			Name:      "copy protocol",
@@ -201,7 +205,7 @@ func pgxDriver(request *emit.Request) *gogen.Driver {
 			DocumentMarshal:        nil,
 		},
 		Helpers:    binder,
-		Bulk:       pgxBulk(&request.Dialect),
+		Bulk:       pgxBulk(&request.Dialect, gogen.NewVocabulary(request)),
 		Querier:    pgxQuerier,
 		Connection: pgxConnection,
 		Lists:      pgxLists,

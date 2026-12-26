@@ -1277,9 +1277,17 @@ func (p *parser) consumeTVFName() (schemaName string, functionName string) {
 func (p *parser) skipTVFArgumentList(qualifiedName string) []ast.Expression {
 	var arguments []ast.Expression
 	for !p.AtEnd() && p.Current().Kind != tokenRightParen {
+		start := p.Current()
+		argumentName := p.parseArgumentName()
 		referenceCountBefore := len(p.parameterReferences)
-		arguments = append(arguments, p.parseExpression())
-		p.tagTableValuedFunctionArguments(qualifiedName, len(arguments)-1, referenceCountBefore)
+		argument := p.parseExpression()
+		if argumentName != "" {
+			argument = &ast.NamedArgumentExpression{Name: argumentName, Value: argument}
+		} else if dialectkit.FollowsNamedArgument(arguments) {
+			_ = p.recordSyntaxError(dialectkit.NewParseError(start, dialectkit.PositionalAfterNamedMessage))
+		}
+		arguments = append(arguments, argument)
+		p.tagTableValuedFunctionArguments(qualifiedName, len(arguments)-1, referenceCountBefore, argumentName)
 		if p.Current().Kind != tokenComma {
 			break
 		}
@@ -1301,7 +1309,9 @@ func (p *parser) skipTVFArgumentList(qualifiedName string) []ast.Expression {
 // Takes ordinal (int) which is the zero-based top-level argument slot.
 // Takes referenceCountBefore (int) which is the parameterReferences length captured
 // before parsing the argument.
-func (p *parser) tagTableValuedFunctionArguments(qualifiedName string, ordinal int, referenceCountBefore int) {
+// Takes argumentName (string) which is the name the argument is passed by, or empty for a
+// positional one.
+func (p *parser) tagTableValuedFunctionArguments(qualifiedName string, ordinal int, referenceCountBefore int, argumentName string) {
 	for index := referenceCountBefore; index < len(p.parameterReferences); index++ {
 		if p.parameterReferences[index].Context != sqlmodel.ParameterContextUnknown ||
 			p.parameterReferences[index].EnclosingFunctionName != "" {
@@ -1310,6 +1320,9 @@ func (p *parser) tagTableValuedFunctionArguments(qualifiedName string, ordinal i
 		p.parameterReferences[index].Context = sqlmodel.ParameterContextFunctionArgument
 		p.parameterReferences[index].EnclosingFunctionName = qualifiedName
 		p.parameterReferences[index].ArgumentOrdinal = ordinal
+		if argumentName != "" {
+			p.recordArgumentName(p.parameterReferences[index].Number, argumentName)
+		}
 	}
 }
 

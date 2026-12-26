@@ -19,9 +19,9 @@
 // Package schema_source_files builds a schema catalogue by replaying declared SQL through
 // the generator's dialect.
 //
-// Pass [New] a filesystem and a slash-separated path to a .sql
-// file or directory. A directory contributes its immediate .sql files in lexical filename
-// order. An existing empty directory describes an empty schema.
+// Pass [New] a filesystem and a slash-separated path to a .sql file or directory. A
+// directory contributes its immediate .sql files in lexical filename order. An existing
+// empty directory describes an empty schema.
 //
 // The generator applies its file and directory limits and shares its byte budget with
 // query files. A direct BuildCatalogue call applies the default limits.

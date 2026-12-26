@@ -25,6 +25,23 @@ import (
 	"seagull.sh/seagull/internal/dialect/ast"
 )
 
+// PositionalAfterNamedMessage explains a positional argument written after a named one.
+const PositionalAfterNamedMessage = "a positional argument cannot follow a named one"
+
+// FollowsNamedArgument reports whether the last of a call's arguments so far is passed by
+// name, after which an engine with named arguments takes no positional one.
+//
+// Takes arguments ([]ast.Expression) which are the arguments so far.
+//
+// Returns bool which is true after a named argument.
+func FollowsNamedArgument(arguments []ast.Expression) bool {
+	if len(arguments) == 0 {
+		return false
+	}
+	_, named := arguments[len(arguments)-1].(*ast.NamedArgumentExpression)
+	return named
+}
+
 // FindProjectionCall finds a named function call that can affect a query's output shape.
 //
 // The search includes compound branches and CTE bodies and compares names without regard

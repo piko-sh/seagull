@@ -834,7 +834,8 @@ representative rules, and [known limitations](../limitations.md#clickhouse) reco
   The operators are typed as the server types them too. A comparison, `LIKE` and
   `BETWEEN` are a `UInt8`, or a `Nullable(UInt8)` when a value they compare may be `NULL`.
   `IN` is a `Nullable(UInt8)` only when the value it tests may be, whatever its list
-  holds, and `IS NULL`, `IS NOT NULL` and `EXISTS` are a `UInt8` that is never `NULL`.
+  holds, and `IS NULL`, `IS NOT NULL`, `EXISTS`, `<=>`, `IS DISTINCT FROM` and
+  `IS NOT DISTINCT FROM` are a `UInt8` that is never `NULL`.
   `AND` and `OR` are a `Bool` when an operand is a `Bool`, a `UInt8` otherwise, and
   `Nullable` when an operand may be `NULL`. So `SELECT wing > 40 AS long_wing` is a
   `uint8` field and `span > 100` over a `Nullable` column a `*uint8`.

@@ -36,6 +36,7 @@ func TestDialectKitFacadeAPI(t *testing.T) {
 		"Arg":                             dialect_kit.Arg{},
 		"ArgumentCoercerPort":             (*dialect_kit.ArgumentCoercerPort)(nil),
 		"ArgumentCoercion":                dialect_kit.ArgumentCoercion{},
+		"ArgumentReadingPort":             (*dialect_kit.ArgumentReadingPort)(nil),
 		"ArgumentRefuserPort":             (*dialect_kit.ArgumentRefuserPort)(nil),
 		"ArrayJoinTyperPort":              (*dialect_kit.ArrayJoinTyperPort)(nil),
 		"ArrayTyperPort":                  (*dialect_kit.ArrayTyperPort)(nil),

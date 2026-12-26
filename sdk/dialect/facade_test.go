@@ -99,6 +99,7 @@ func TestDialectFacadeAPI(t *testing.T) {
 		"NewSQLType":           dialect.NewSQLType,
 		"NewColumn":            dialect.NewColumn,
 
+		"ArgumentReading":                      dialect.ArgumentReading{},
 		"ColumnOverride":                       dialect.ColumnOverride{},
 		"CompositeType":                        dialect.CompositeType{},
 		"Constraint":                           dialect.Constraint{},

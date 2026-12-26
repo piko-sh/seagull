@@ -28,7 +28,7 @@ const (
 	// whenever identical input would produce different output, so a host that pins generated
 	// code (such as a framework that checks generated files into a repository) can detect
 	// that regeneration is due without diffing the output.
-	CodegenVersion = "3"
+	CodegenVersion = "4"
 
 	// modulePath is this module's path as it appears in a binary's build info.
 	modulePath = "seagull.sh/seagull"

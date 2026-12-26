@@ -131,6 +131,7 @@ The header also takes these **keyword arguments**.
 | `readonly` | `true`/`false` | Override automatic read/write detection. |
 | `nullable` | `true`/`false` | Override automatic nullability propagation across the output columns. |
 | `optional` | `true`/`false` | For `command: one`, return `(row, false, nil)` on a zero-row result instead of the driver no-rows sentinel. Only valid on a static `command: one`. |
+| `complete` | `true`/`false` | For `command: batch`, return an error matching `ErrSglIncompleteBatch` when the database wrote a different number of rows from the number it was given. Only valid on `command: batch`. |
 | `group_by` | qualified column (for example `orders.id`) | Declare the grouping column that collapses repeated parent rows in an embed join. |
 | `model` | table (for example `users` or `auth.users`) | Read the rows into the model of the table, the struct `models.go` declares for it, rather than a Row struct of the query's own, as [rows read into a model or a shared row type](#rows-read-into-a-model-or-a-shared-row-type) describes. Excludes `row`. |
 | `row` | name (for example `UserSummary`) | Name the struct the rows are read into. Every query naming the same row type shares one struct. Excludes `model`. |
@@ -521,7 +522,11 @@ one or selected with `a.*`. Without `from:`, Seagull takes the alias of the tabl
 reference in the `FROM` clause. An embed whose reference is joined with `LEFT`, `RIGHT`,
 `FULL` or `POSITIONAL` is a pointer, set to `nil` when the join matched no row. The join
 of the embed's own reference decides this, so on a self-join only the outer side is a
-pointer. `group_by` qualifies its column with the table name, not the `as:` name.
+pointer. A selected column the table declares `NOT NULL` tells a match apart from no
+match. Without one, a row whose selected columns are all `NULL` counts as no match, so
+select such a column when that matters. `group_by` qualifies its column with the table
+name, not the `as:` name. It compares the column's values, and the rows where it is `NULL`
+form one group.
 
 A self-join references one table twice, so each embed names its side with `from:`, and
 `as:` keeps their names apart. Only the outer side becomes a pointer.

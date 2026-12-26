@@ -115,6 +115,10 @@ type Capabilities struct {
 
 	// OperatorRequirements names the operators the engine has only with an extension.
 	OperatorRequirements OperatorRequirementPort
+
+	// ArgumentReadings shows how a function's body reads the arguments it declares without a
+	// type.
+	ArgumentReadings ArgumentReadingPort
 }
 
 // CapabilitiesOf resolves the optional ports a value implements.
@@ -146,6 +150,7 @@ func CapabilitiesOf(port any) Capabilities {
 		PreparedOperands:     optionalPort[PreparedOperandsPort](port),
 		OpenBinaryResults:    optionalPort[OpenBinaryResultPort](port),
 		OperatorRequirements: optionalPort[OperatorRequirementPort](port),
+		ArgumentReadings:     optionalPort[ArgumentReadingPort](port),
 	}
 }
 

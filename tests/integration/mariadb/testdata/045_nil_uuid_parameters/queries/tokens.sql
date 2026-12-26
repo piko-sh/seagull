@@ -6,6 +6,7 @@ INSERT INTO tokens (id, owner, label) VALUES (?1, ?2, ?3);
 SELECT id FROM tokens WHERE (?1 IS NULL OR owner = ?1) ORDER BY id;
 
 -- sgl.query(name: TokensOf, command: many, dynamic: runtime)
+-- ?1 as sgl.param(owner, nullable: true)
 SELECT id, label FROM tokens WHERE owner = ?1
 
 -- sgl.query(ListTokens, many)

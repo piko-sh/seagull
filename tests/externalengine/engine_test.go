@@ -42,11 +42,9 @@ import (
 )
 
 const (
-	createUsers = "CREATE TABLE users (id INT64 NOT NULL, name STRING NOT NULL, email STRING, joined TIMESTAMP NOT NULL);\n"
-
+	createUsers  = "CREATE TABLE users (id INT64 NOT NULL, name STRING NOT NULL, email STRING, joined TIMESTAMP NOT NULL);\n"
 	createOrders = "-- a second migration\nCREATE TABLE `orders` (id INT64 NOT NULL, user_id INT64 NOT NULL, total FLOAT64);\n"
-
-	queries = "-- sgl.query(ListUsers, many)\nSELECT id, name, email, joined FROM users WHERE id = @id;\n\n" +
+	queries      = "-- sgl.query(ListUsers, many)\nSELECT id, name, email, joined FROM users WHERE id = @id;\n\n" +
 		"-- sgl.query(AddUser, exec)\nINSERT INTO users (id, name, email, joined) VALUES (@id, @name, @email, @joined);\n\n" +
 		"-- sgl.query(ListOrders, many)\nSELECT id, total FROM `orders`;\n"
 )

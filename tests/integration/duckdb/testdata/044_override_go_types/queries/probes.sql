@@ -25,6 +25,7 @@ SELECT id FROM probes WHERE note = $1 ORDER BY id;
 SELECT id FROM probes WHERE payload = $1 ORDER BY id;
 
 -- sgl.query(FindByOptionalLabel, many)
+-- $1 as sgl.param(optional_label, nullable: true)
 SELECT id FROM probes WHERE optional_label = $1 ORDER BY id;
 
 -- sgl.query(FindByTags, many)

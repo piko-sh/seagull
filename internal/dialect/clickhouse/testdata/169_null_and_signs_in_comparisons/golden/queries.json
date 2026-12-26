@@ -1,0 +1,376 @@
+[
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 1,
+    "Name": "NullSafeComparison",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "holder",
+        "Nullable": true,
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String",
+          "Nullable": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NullSafeComparison, command: many)\nSELECT id FROM berths WHERE taken_by IS NOT DISTINCT FROM {holder:Nullable(String)};",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE taken_by IS NOT DISTINCT FROM ⟨p0 Nullable(String)⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 4,
+    "Name": "NullSafeOperator",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "holder",
+        "Nullable": true,
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String",
+          "Nullable": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: NullSafeOperator, command: many)\nSELECT id FROM berths WHERE taken_by \u003c=\u003e {holder:Nullable(String)};",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths WHERE taken_by \u003c=\u003e ⟨p0 Nullable(String)⟩;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 7,
+    "Name": "InTheSelectList",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      },
+      {
+        "Name": "changed",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        }
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "comparison",
+        "Kind": "none",
+        "Name": "holder",
+        "Nullable": true,
+        "Number": 1,
+        "Origin": {
+          "Column": "taken_by",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "text",
+          "EngineName": "String",
+          "Nullable": true
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: InTheSelectList, command: many)\nSELECT id, taken_by IS DISTINCT FROM {holder:Nullable(String)} AS changed FROM berths;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1 aliased:taken_by IS DISTINCT FROM ⟨p0 Nullable(String)⟩⟩ AS changed FROM berths;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 10,
+    "Name": "InAJoin",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: InAJoin, command: many)\nSELECT berths.id FROM berths JOIN moorings ON berths.taken_by IS NOT DISTINCT FROM moorings.taken_by;",
+    "Template": "SELECT ⟨c0:berths.id⟩ FROM berths JOIN moorings ON berths.taken_by IS NOT DISTINCT FROM moorings.taken_by;"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 13,
+    "Name": "MaterialisedOnce",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "d",
+        "SourceTable": "d"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: MaterialisedOnce, command: many)\nWITH d AS MATERIALIZED (SELECT id FROM berths) SELECT id FROM d;",
+    "Template": "WITH d AS MATERIALIZED (SELECT id FROM berths) SELECT ⟨c0:id⟩ FROM d;"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 16,
+    "Name": "MaterialisedNamedColumns",
+    "OutputColumns": [
+      {
+        "Name": "number",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "number",
+        "SourceQualifier": "d",
+        "SourceTable": "d"
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: MaterialisedNamedColumns, command: many)\nWITH d (number) AS MATERIALIZED (SELECT id FROM berths) SELECT number FROM d;",
+    "Template": "WITH d (number) AS MATERIALIZED (SELECT id FROM berths) SELECT ⟨c0:number⟩ FROM d;"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 19,
+    "Name": "LimitPlusZero",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "Parameters": [
+      {
+        "Context": "limit",
+        "Kind": "none",
+        "Name": "n",
+        "Number": 1,
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "RowShape": {
+      "LimitParameter": 1,
+      "PicksRows": true
+    },
+    "SQL": "-- sgl.query(name: LimitPlusZero, command: many)\nSELECT id FROM berths LIMIT {n:UInt64} + 0;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths LIMIT ⟨p0 UInt64⟩ + 0;⟨arguments p0⟩"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 22,
+    "Name": "InAnOrderBy",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "berths",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "berths",
+        "SourceTable": "berths"
+      }
+    ],
+    "ReadOnly": true,
+    "ResultShape": {
+      "Named": [
+        0
+      ]
+    },
+    "SQL": "-- sgl.query(name: InAnOrderBy, command: many)\nSELECT id FROM berths ORDER BY taken_by IS DISTINCT FROM 'nobody', id;",
+    "Template": "SELECT ⟨c0:id⟩ FROM berths ORDER BY taken_by IS DISTINCT FROM 'nobody', id;"
+  },
+  {
+    "Command": "many",
+    "Filename": "queries.sql",
+    "Line": 25,
+    "Name": "ColumnNamedDistinct",
+    "OutputColumns": [
+      {
+        "Name": "id",
+        "Origin": {
+          "Column": "id",
+          "Table": {
+            "Name": "flags",
+            "Schema": "default"
+          }
+        },
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt64",
+          "Unsigned": true,
+          "Width": 64
+        },
+        "SourceColumn": "id",
+        "SourceQualifier": "flags",
+        "SourceTable": "flags"
+      },
+      {
+        "Name": "?column?",
+        "SQLType": {
+          "Category": "integer",
+          "EngineName": "UInt8",
+          "Unsigned": true,
+          "Width": 8
+        }
+      }
+    ],
+    "ReadOnly": true,
+    "SQL": "-- sgl.query(name: ColumnNamedDistinct, command: many)\nSELECT id, NOT distinct FROM flags;",
+    "Template": "SELECT ⟨c0:id⟩, ⟨c1:NOT distinct⟩ FROM flags;"
+  }
+]

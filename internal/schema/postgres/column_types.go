@@ -56,8 +56,8 @@ const (
 	// so a malformed catalogue cannot loop.
 	maxDomainDepth = 16
 
-	// attributeTypeColumns selects attributes in scan order and treats arrays
-	// with an unspecified dimension count as one-dimensional.
+	// attributeTypeColumns selects attributes in scan order and treats arrays with an
+	// unspecified dimension count as one-dimensional.
 	attributeTypeColumns = `
 			base_type.typname,
 			base_namespace.nspname,
@@ -65,8 +65,8 @@ const (
 			(CASE WHEN element_type.oid IS NULL THEN 0 ELSE GREATEST(a.attndims, 1) END)::integer,
 			pg_catalog.format_type(a.atttypid, a.atttypmod)`
 
-	// attributeTypeJoins resolves array elements and keeps fixed-length types
-	// such as point distinct from arrays.
+	// attributeTypeJoins resolves array elements and keeps fixed-length types such as point
+	// distinct from arrays.
 	attributeTypeJoins = `
 		 JOIN pg_catalog.pg_type attribute_type ON attribute_type.oid = a.atttypid
 		 LEFT JOIN pg_catalog.pg_type element_type

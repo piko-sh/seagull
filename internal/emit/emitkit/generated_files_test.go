@@ -37,6 +37,7 @@ func TestReservedGeneratedFiles(t *testing.T) {
 		"prepared.go",
 		"sortable.go",
 		"bulk_arguments.go",
+		"complete_batches.go",
 		"bind_limits.go",
 		"slice_helpers.go",
 		"runtime_helpers.go",

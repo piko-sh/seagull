@@ -18,4 +18,5 @@ SELECT value FROM fuzz_floats;
 INSERT INTO fuzz_nullable (value) VALUES ($1);
 
 -- sgl.query(ReadNullable, many, dynamic: runtime)
+-- $1 as sgl.param(value, nullable: true)
 SELECT value FROM fuzz_nullable WHERE value = $1;

@@ -95,4 +95,8 @@ type (
 	//
 	// The analyser reports Q005 when the schema lacks a required extension.
 	OperatorRequirementPort = dialectport.OperatorRequirementPort
+
+	// ArgumentReadingPort shows how a function's body reads the arguments it declares
+	// without a type, so a placeholder passed to one takes the type the body gives it.
+	ArgumentReadingPort = dialectport.ArgumentReadingPort
 )

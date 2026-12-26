@@ -28,6 +28,7 @@ import (
 
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
+	"seagull.sh/seagull/internal/gomodel"
 	"seagull.sh/seagull/internal/sqlmodel"
 )
 
@@ -40,6 +41,15 @@ const (
 
 	// identGroupIndex holds the identifier name for the map that indexes groups by key.
 	identGroupIndex = "groupIndex"
+
+	// identGroupKey holds the identifier name for the value a pointer key holds.
+	identGroupKey = "groupKey"
+
+	// fieldKeyValue is the field of a pointer key's struct holding the value.
+	fieldKeyValue = "value"
+
+	// fieldKeyPresent is the field of a pointer key's struct telling a value from NULL.
+	fieldKeyPresent = "present"
 
 	// fieldValues is the field of a grouped loop's scratch struct holding the values a row
 	// is scanned into.
@@ -60,6 +70,10 @@ const (
 	// identAppend is the predeclared append.
 	identAppend = "append"
 )
+
+// bigNumbers lists the types of numbers of any size, which hold their digits behind a
+// pointer and write them with String.
+var bigNumbers = []string{"math/big.Int", "github.com/shopspring/decimal.Decimal", "github.com/cockroachdb/apd/v3.Decimal"}
 
 // groupedContext holds precomputed values for grouped method body generation.
 type groupedContext struct {
@@ -84,6 +98,114 @@ type groupedContext struct {
 
 	// KeyColumnIndex holds the index of the group-by key column in the output columns.
 	KeyColumnIndex int
+}
+
+// key reads the value a row is grouped by. For a pointer that is the local keyStatements
+// declares, since two pointers to equal values are different map keys.
+//
+// Returns ast.Expr which is the value.
+func (c *groupedContext) key() ast.Expr {
+	goType := ColumnGoType(c.Query, c.KeyColumnIndex)
+	if isPointer(goType) {
+		return goastutil.CachedIdent(identGroupKey)
+	}
+	return keyValue(goType, c.Local(c.KeyColumnIndex))
+}
+
+// keyStatements declares the local that holds the value of a pointer a row is grouped by,
+// and whether there is one, so every NULL is one group.
+//
+// Returns []ast.Stmt which holds the statements, or nil when the key is no pointer.
+func (c *groupedContext) keyStatements() []ast.Stmt {
+	goType := ColumnGoType(c.Query, c.KeyColumnIndex)
+	if !isPointer(goType) {
+		return nil
+	}
+	pointer := c.Local(c.KeyColumnIndex)
+	return []ast.Stmt{
+		goastutil.VarDecl(identGroupKey, c.KeyTypeExpression),
+		goastutil.IfStmt(nil,
+			&ast.BinaryExpr{X: pointer, Op: token.NEQ, Y: goastutil.NilIdent()},
+			goastutil.BlockStmt(
+				goastutil.AssignStmt(goastutil.SelectorExpr(identGroupKey, fieldKeyValue), keyValue(goType, pointer)),
+				goastutil.AssignStmt(goastutil.SelectorExpr(identGroupKey, fieldKeyPresent), goastutil.CachedIdent("true")),
+			),
+		),
+	}
+}
+
+// presence writes the test of whether a row holds a detail of an embed joined by an outer
+// join.
+//
+// Takes group (*embedGroup) which is the embed.
+//
+// Returns ast.Expr which is the test, or nil when every row holds one.
+func (c *groupedContext) presence(group *embedGroup) ast.Expr {
+	if !group.IsOuter {
+		return nil
+	}
+	return embedPresence(c.PackagePlan.Request.Catalogue, c.Query, group.Columns, c.Local)
+}
+
+// keyTypeExpression returns the type of the map key that groups rows by a column.
+//
+// Takes goType (gomodel.GoType) which is the column's type.
+// Takes imports (*goast.ImportTracker) which collects the imports the key needs.
+//
+// Returns ast.Expr which is string for a value read as text, and else the column's Go
+// type. For a pointer it is a struct of what the pointer holds and whether it holds one.
+func keyTypeExpression(goType gomodel.GoType, imports *goast.ImportTracker) ast.Expr {
+	pointer := isPointer(goType)
+	goType.Name = strings.TrimPrefix(goType.Name, "*")
+	var value ast.Expr = goastutil.CachedIdent(goast.IdentString)
+	if !gogen.HoldsBytes(goType) && !isBigNumber(goType) {
+		value = imports.AddType(goType)
+	}
+	if !pointer {
+		return value
+	}
+	return goastutil.StructType(
+		goastutil.Field(fieldKeyValue, value),
+		goastutil.Field(fieldKeyPresent, goastutil.CachedIdent("bool")),
+	)
+}
+
+// keyValue reads a value as a map key. A binary value cannot index a map, and a number of
+// any size holds a pointer to its digits, so both are read as text.
+//
+// Takes goType (gomodel.GoType) which is the type of the value or of a pointer to it.
+// Takes value (ast.Expr) which is the value or the pointer.
+//
+// Returns ast.Expr which is the key.
+func keyValue(goType gomodel.GoType, value ast.Expr) ast.Expr {
+	if isBigNumber(goType) {
+		return goastutil.CallExpr(goastutil.SelectorExprFrom(value, "String"))
+	}
+	if isPointer(goType) {
+		value = goastutil.StarExpr(value)
+	}
+	if gogen.HoldsBytes(goType) {
+		return goastutil.CallExpr(goastutil.CachedIdent(goast.IdentString), value)
+	}
+	return value
+}
+
+// isPointer reports whether a Go type is a pointer.
+//
+// Takes goType (gomodel.GoType) which is the type.
+//
+// Returns bool which is true for a pointer.
+func isPointer(goType gomodel.GoType) bool {
+	return goType.Composite == nil && strings.HasPrefix(goType.Name, "*")
+}
+
+// isBigNumber reports whether a Go type is a number of any size, or a pointer to one.
+//
+// Takes goType (gomodel.GoType) which is the type.
+//
+// Returns bool which is true for such a number.
+func isBigNumber(goType gomodel.GoType) bool {
+	return goType.Composite == nil && slices.Contains(bigNumbers, goType.Package+"."+strings.TrimPrefix(goType.Name, "*"))
 }
 
 // HasGroupByKey reports whether the query declares group_by keys in its header.
@@ -115,7 +237,7 @@ func GroupedManyMethod(emission *gogen.PackagePlan, query *gogen.Query, prelude 
 	groupContext := &groupedContext{
 		Query:             query,
 		KeyColumnIndex:    keyColumnIndex,
-		KeyTypeExpression: query.Imports.AddType(ColumnGoType(query, keyColumnIndex)),
+		KeyTypeExpression: keyTypeExpression(ColumnGoType(query, keyColumnIndex), query.Imports),
 		KeyTable:          keyTable,
 		EmbedGroups:       embedGroups(query),
 		PackagePlan:       emission,
@@ -340,7 +462,7 @@ func sharedGroupedSetup(scratch ast.Expr, held []*ast.Field, scan *Scan, rawSetu
 // and its pending details.
 func buildPendingGroupStatements(groupContext *groupedContext, targets ast.Expr, scan *Scan, parentFlag *ast.Ident) (grouping, flushes []ast.Stmt, held []*ast.Field) {
 	query := groupContext.Query
-	key := groupContext.Local(groupContext.KeyColumnIndex)
+	key := groupContext.key()
 	entryFields := buildKeyEmbedEntryFields(groupContext)
 	entryFields = append(entryFields, columnValues(groupContext, flatColumns(query.Analysed))...)
 	newGroup := appendTo(goast.IdentResults, goastutil.CompositeLit(goastutil.CachedIdent(query.Naming.Row), entryFields...))
@@ -358,16 +480,14 @@ func buildPendingGroupStatements(groupContext *groupedContext, targets ast.Expr,
 		flushes = append(flushes, flushPending(pending, group.naming.Field, false))
 		var addition ast.Stmt = goastutil.AssignStmt(pending, goastutil.CallExpr(goastutil.CachedIdent(identAppend), pending,
 			goastutil.CompositeLit(goastutil.CachedIdent(group.naming.Type), columnValues(groupContext, group.Columns)...)))
-		if group.IsOuter {
-			addition = &ast.IfStmt{
-				Cond: presenceTest(groupContext.Local(group.Columns[0]), ColumnGoType(query, group.Columns[0])),
-				Body: goastutil.BlockStmt(addition),
-			}
+		if present := groupContext.presence(group); present != nil {
+			addition = &ast.IfStmt{Cond: present, Body: goastutil.BlockStmt(addition)}
 		}
 		additions = append(additions, addition)
 	}
+	grouping = groupContext.keyStatements()
 	if len(held) == 0 {
-		return []ast.Stmt{&ast.IfStmt{
+		return append(grouping, &ast.IfStmt{
 			Init: &ast.AssignStmt{Lhs: []ast.Expr{goastutil.CachedIdent(goast.IdentBlank), goastutil.CachedIdent(identExists)},
 				Tok: token.DEFINE, Rhs: []ast.Expr{&ast.IndexExpr{X: goastutil.CachedIdent(identGroupIndex), Index: key}}},
 			Cond: &ast.UnaryExpr{Op: token.NOT, X: goastutil.CachedIdent(identExists)},
@@ -376,7 +496,7 @@ func buildPendingGroupStatements(groupContext *groupedContext, targets ast.Expr,
 					goastutil.CallExpr(goastutil.CachedIdent(identLen), goastutil.CachedIdent(goast.IdentResults))),
 				newGroup,
 			),
-		}}, nil, nil
+		}), nil, nil
 	}
 	held = append([]*ast.Field{goastutil.Field(fieldOpen, goastutil.CachedIdent(goast.IdentInt))}, held...)
 	insert := &ast.IfStmt{
@@ -538,6 +658,7 @@ func buildGroupedScanLoop(groupContext *groupedContext) []ast.Stmt {
 	)
 	statements = append(statements, scan.Conversions...)
 	statements = append(statements, scan.CheckedConversions(goastutil.ReturnStmt(goastutil.CachedIdent(goast.IdentNil), goastutil.CachedIdent(goast.IdentErr)))...)
+	statements = append(statements, groupContext.keyStatements()...)
 	return append(statements, buildGroupExistsCheck(groupContext))
 }
 
@@ -551,7 +672,7 @@ func buildGroupedScanLoop(groupContext *groupedContext) []ast.Stmt {
 func buildGroupExistsCheck(groupContext *groupedContext) *ast.IfStmt {
 	const groupEntryStatements = 3
 	query := groupContext.Query
-	key := groupContext.Local(groupContext.KeyColumnIndex)
+	key := groupContext.key()
 	detailAppends := buildDetailAppendStatements(groupContext)
 
 	entryFields := buildKeyEmbedEntryFields(groupContext)
@@ -642,12 +763,13 @@ func buildDetailAppendStatements(groupContext *groupedContext) []ast.Stmt {
 				goastutil.CompositeLit(goastutil.CachedIdent(group.naming.Type), columnValues(groupContext, group.Columns)...),
 			),
 		)
-		if !group.IsOuter {
+		present := groupContext.presence(group)
+		if present == nil {
 			statements = append(statements, appendStatement)
 			continue
 		}
 		statements = append(statements, &ast.IfStmt{
-			Cond: presenceTest(groupContext.Local(group.Columns[0]), ColumnGoType(groupContext.Query, group.Columns[0])),
+			Cond: present,
 			Body: goastutil.BlockStmt(appendStatement),
 		})
 	}

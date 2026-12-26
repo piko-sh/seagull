@@ -32,6 +32,9 @@ import (
 // InfinityModifier marks a time or date as finite or infinite.
 type InfinityModifier int8
 
+// uuidLength is the number of bytes in a UUID.
+const uuidLength = 16
+
 // Finite marks a finite time or date.
 const Finite InfinityModifier = 0
 
@@ -209,7 +212,7 @@ func parseStandInTime(source any, layout string) (time.Time, error) {
 // UUID is a UUID, or NULL.
 type UUID struct {
 	// Bytes is the UUID.
-	Bytes [16]byte
+	Bytes [uuidLength]byte
 
 	// Valid is false for NULL.
 	Valid bool
@@ -239,7 +242,7 @@ func (value *UUID) Scan(source any) error {
 		return nil
 	case []byte:
 		if len(typed) == len(value.Bytes) {
-			*value = UUID{Bytes: [16]byte(typed), Valid: true}
+			*value = UUID{Bytes: [uuidLength]byte(typed), Valid: true}
 			return nil
 		}
 		return value.Scan(string(typed))
@@ -248,7 +251,7 @@ func (value *UUID) Scan(source any) error {
 		if err != nil || len(decoded) != len(value.Bytes) {
 			return fmt.Errorf("pgtype stand-in: cannot scan %q into a UUID", typed)
 		}
-		*value = UUID{Bytes: [16]byte(decoded), Valid: true}
+		*value = UUID{Bytes: [uuidLength]byte(decoded), Valid: true}
 		return nil
 	default:
 		return fmt.Errorf("pgtype stand-in: cannot scan %T into a UUID", source)

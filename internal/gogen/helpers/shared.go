@@ -108,7 +108,7 @@ const (
 //go:embed source/scan_numbers.go source/scan_text.go source/json_codec.go
 //go:embed source/scan_arrays.go
 //go:embed source/array_literals.go source/json_lists.go source/required_slices.go
-//go:embed source/driver_values.go source/bulk_arguments.go
+//go:embed source/driver_values.go source/bulk_arguments.go source/complete_batches.go
 var sources embed.FS
 
 // SharedSources prepares the shared helper templates for naming and rendering.
@@ -200,12 +200,23 @@ type StringConversions struct {
 //
 // Takes packageName (string) which names the generated Go package.
 // Takes vocabulary (Vocabulary) which names the generated helpers.
-// Takes unsafeQualifier (string) which names the unsafe import in the generated file.
 //
 // Returns gomodel.GeneratedFile which contains the generated helper source.
 // Returns error when the helper cannot be rendered.
-func BulkArguments(packageName string, vocabulary Vocabulary, unsafeQualifier string) (gomodel.GeneratedFile, error) {
-	return renderEmbedded("bulk_arguments.go", vocabulary, &Data{Flags: nil, Values: nil, Renames: map[string]string{"bulkUnsafe": unsafeQualifier}, Package: packageName})
+func BulkArguments(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
+	return renderEmbedded("bulk_arguments.go", vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
+}
+
+// CompleteBatches renders the helper that compares the rows a batch wrote with the rows
+// it was given, and the error it returns.
+//
+// Takes packageName (string) which names the generated Go package.
+// Takes vocabulary (Vocabulary) which names the generated helpers.
+//
+// Returns gomodel.GeneratedFile which contains the generated helper source.
+// Returns error when the helper cannot be rendered.
+func CompleteBatches(packageName string, vocabulary Vocabulary) (gomodel.GeneratedFile, error) {
+	return renderEmbedded("complete_batches.go", vocabulary, &Data{Flags: nil, Values: nil, Renames: nil, Package: packageName})
 }
 
 // BindLimits renders bind_limits.go. It holds the most parameters one statement binds and
@@ -246,20 +257,24 @@ func ErrorWrapping(packageName string, vocabulary Vocabulary) (gomodel.Generated
 // Takes packageName (string) which is the generated package's name.
 // Takes vocabulary (Vocabulary) which names the generated package's identifiers.
 // Takes form (dialect.PlaceholderSigil) which defines the placeholder syntax.
+// Takes counted (bool) which writes a number only for the first placeholder of a list, as
+// bindorder.CountsPlaceholders allows.
 // Takes listNull (bool) which enables the slice null-test helper when true.
 //
 // Returns gomodel.GeneratedFile which is the rendered file.
 // Returns error when the source cannot be rendered.
-func SliceHelpers(packageName string, vocabulary Vocabulary, form dialect.PlaceholderSigil, listNull bool) (gomodel.GeneratedFile, error) {
+func SliceHelpers(packageName string, vocabulary Vocabulary, form dialect.PlaceholderSigil, counted, listNull bool) (gomodel.GeneratedFile, error) {
 	return renderEmbedded(sliceHelpersFile, vocabulary, &Data{
 		Flags: map[string]bool{
 			"listNull": listNull,
+			"counted":  counted,
 		},
 		Values: map[string]any{
 			"prefix":   form.Prefix,
 			"suffix":   form.Suffix,
 			"suffixed": form.Suffix != "",
 			"numbered": form.Kind == dialect.PlaceholderNumbered,
+			"counted":  counted,
 		},
 		Renames: nil,
 		Package: packageName,

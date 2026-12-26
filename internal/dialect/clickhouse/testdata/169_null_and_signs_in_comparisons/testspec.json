@@ -1,0 +1,4 @@
+{
+  "description": "IS [NOT] DISTINCT FROM and <=> are comparisons that never give NULL, in a select list, a WHERE clause and a join condition. MATERIALIZED may stand before the body of a CTE. LIMIT {n:T} + 0 is a row count of one parameter",
+  "expectedDiagnosticCount": 0
+}

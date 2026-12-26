@@ -77,6 +77,7 @@ func (c *Config) Preset(database *Database) seagull.Preset {
 	chosen.NullablePointers = database.Go.NullablePointers
 	chosen.DocComments = database.Go.DocComments
 	chosen.ReuseModels = database.Go.ReuseModels
+	chosen.AlignFields = database.Go.AlignFields
 	chosen.WrapErrors = database.Go.WrapErrors
 	if database.Go.ModernIdioms != nil {
 		chosen.ModernIdioms = *database.Go.ModernIdioms

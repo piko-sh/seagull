@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 type DBTX interface {
@@ -34,6 +35,9 @@ func NewWithReplica(writer DBTX, reader DBTX) *Queries {
 }
 
 func (queries *Queries) WithTx(transaction *sql.Tx) *Queries {
+	if transaction == nil {
+		panic("sgl: WithTx needs a transaction")
+	}
 	if queries == nil {
 		return &Queries{reader: transaction, writer: transaction, wrapper: nil}
 	}
@@ -52,12 +56,16 @@ func (queries *Queries) wrapDBTX(db DBTX) DBTX {
 	return wrapped
 }
 
-func (queries *Queries) RunInTx(ctx context.Context, db *sql.DB, fn func(*Queries) error) error {
+func (queries *Queries) RunInTx(ctx context.Context, db *sql.DB, fn func(*Queries) error) (err error) {
 	transaction, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer transaction.Rollback()
+	defer func() {
+		if rollbackErr := transaction.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
 	if err = fn(queries.WithTx(transaction)); err != nil {
 		return err
 	}

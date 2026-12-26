@@ -172,6 +172,9 @@ type parameterFacts struct {
 	// compared records the comparison facts for each parameter when collection is enabled.
 	compared comparisons
 
+	// nullability gathers what comparisons say about NULL until every use is known.
+	nullability comparedNullability
+
 	// clauseExpressions holds the clause expressions of the query, where a problem with a
 	// compared column finds the column's position.
 	clauseExpressions []ast.ClauseExpression

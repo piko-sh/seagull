@@ -936,6 +936,7 @@ func placeholderSyntax() dialect.Placeholders {
 		Execution:  dialect.PlaceholderSigil{Prefix: "$", Suffix: "", TypeSeparator: "", Kind: dialect.PlaceholderNumbered},
 		Positional: dialect.PlaceholderSigil{},
 		NamePrefix: "",
+		CountsBare: false,
 	}
 }
 

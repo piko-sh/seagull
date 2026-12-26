@@ -11,6 +11,7 @@ INSERT INTO prices (id, amount, discount, label) VALUES (?1, ?2, ?3, ?4);
 UPDATE prices SET discount = ?1 WHERE id = ?2;
 
 -- sgl.query(PricesWithDiscount, many)
+-- ?1 as sgl.param(discount, nullable: true)
 SELECT id FROM prices WHERE discount = ?1 ORDER BY id;
 
 -- sgl.query(PricesIn, many)
@@ -23,6 +24,7 @@ SELECT id FROM prices WHERE amount IN (?1) ORDER BY id;
 SELECT id FROM prices WHERE (?1 IS NULL OR amount <= ?1) AND (?2 IS NULL OR discount <= ?2) ORDER BY id;
 
 -- sgl.query(name: BrowsePrices, command: many, dynamic: runtime)
+-- ?1 as sgl.param(discount, nullable: true)
 SELECT id, amount, discount FROM prices WHERE discount >= ?1;
 
 -- sgl.query(ListPrices, many)

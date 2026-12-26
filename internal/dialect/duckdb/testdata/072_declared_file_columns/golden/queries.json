@@ -72,7 +72,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "weight",
-        "Nullable": true,
         "Number": 1,
         "SQLType": {
           "Category": "float",

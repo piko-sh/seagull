@@ -82,7 +82,6 @@
         "Context": "comparison",
         "Kind": "none",
         "Name": "min_age",
-        "Nullable": true,
         "Number": 2,
         "Origin": {
           "Column": "age",

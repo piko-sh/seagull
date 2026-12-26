@@ -403,4 +403,8 @@ const (
 	// CodeExternalDeclarationDrift warns that declared column names or enum values differ
 	// from the live schema.
 	CodeExternalDeclarationDrift = "Q079"
+
+	// CodeCompleteNonBatchCommand indicates complete: true was set on a query whose command
+	// is not batch, where there are no rows to count against.
+	CodeCompleteNonBatchCommand = "Q080"
 )

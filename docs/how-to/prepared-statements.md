@@ -84,7 +84,7 @@ Transactions keep the benefit of preparation when you start them from this `Quer
 	}
 ```
 
-The callback uses the transaction-bound value as in the [transaction guide](transactions.md). Closing the prepared wrapper releases the statements but does not close or take ownership of the application's database.
+The callback uses the transaction-bound value as in the [transaction guide](transactions.md). Closing the prepared wrapper releases the statements but does not close or take ownership of the application's database. Queries on the wrapper fail after that with an error matching `store.ErrSglPreparedClosed`, so close it once the application has stopped using it.
 
 `go.prepared` is available only for database/sql on engines whose driver can prepare the generated statements, so setting it with pgx, native ClickHouse or ClickHouse through database/sql is a configuration error. See [prepared.go](../reference/generated-go.md#preparedgo) for exclusions and signatures.
 

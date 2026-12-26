@@ -335,6 +335,9 @@ type (
 	// FunctionArgument describes a single function parameter.
 	FunctionArgument = sqlmodel.FunctionArgument
 
+	// ArgumentReading is how a function's body reads an argument declared without a type.
+	ArgumentReading = sqlmodel.ArgumentReading
+
 	// FunctionNullableBehaviour describes how a function handles NULL inputs.
 	FunctionNullableBehaviour = sqlmodel.FunctionNullableBehaviour
 

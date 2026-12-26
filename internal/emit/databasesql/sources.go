@@ -187,9 +187,11 @@ func staticQueries(request *emit.Request, cacheUnbound bool) []staticQuery {
 }
 
 // isStaticQuery reports whether a query has a fixed SQL string that does not change at
-// runtime. Dynamic queries (sortable ORDER BY, runtime builder) produce different SQL
-// strings, which run unprepared, and batch and copyfrom queries expand their VALUES tuple
-// per call, so their SQL constant never runs as written.
+// runtime.
+//
+// Dynamic queries (sortable ORDER BY, runtime builder) produce different SQL strings,
+// which run unprepared. Batch and copyfrom queries expand their VALUES tuple per call, so
+// their SQL constant runs as written only for a call of one row.
 //
 // Takes query (*sqlmodel.AnalysedQuery) which is the query to check.
 //

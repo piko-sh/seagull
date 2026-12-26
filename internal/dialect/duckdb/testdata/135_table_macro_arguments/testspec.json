@@ -1,0 +1,4 @@
+{
+  "description": "A parameter passed to a table macro takes the type the macro's body reads the argument as, through a comparison, a CTE, a LIMIT or another macro. An argument the body gives no type stays untyped. Arguments may be passed by name",
+  "expectedDiagnosticCount": 0
+}

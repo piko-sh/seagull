@@ -27,7 +27,9 @@ import (
 // ReusableScanDestination reports whether a scan destination can be reset without
 // changing earlier results.
 //
-// Custom mappings and driver-owned byte slices require fresh storage.
+// A plain []byte can be reset, since drivers copy the bytes they read into it. Custom
+// mappings, which may name a type that borrows the driver's bytes such as sql.RawBytes,
+// require fresh storage.
 //
 // Takes value (sqlmodel.SQLType) which describes the scanned SQL type.
 // Takes nullable (bool) which reports whether the destination must represent NULL.
@@ -63,16 +65,30 @@ func (t *MappingTable) reusablePart(value *sqlmodel.SQLType, nullable bool, dept
 			value.ElementType != nil && t.reusablePart(value.ElementType, value.ElementType.Nullable, depth+1)
 	case sqlmodel.TypeCategoryStruct:
 		return t.reusableFields(value, depth)
-	case sqlmodel.TypeCategoryBinary, sqlmodel.TypeCategoryAggregateState:
+	case sqlmodel.TypeCategoryBinary:
+		return depth == 0 && t.resolvesNaturally(value, nullable, depth)
+	case sqlmodel.TypeCategoryAggregateState:
 		return false
 	default:
-		var natural structuralMapper
-		if t != nil {
-			natural.namer = t.Namer
-		}
-		ordinary := natural.goType(*value, nullable)
-		return strings.TrimPrefix(ordinary.Name, "*") != goTypeAny && ordinary == t.resolveDepth(*value, nullable, depth)
+		return t.resolvesNaturally(value, nullable, depth)
 	}
+}
+
+// resolvesNaturally reports whether a type keeps the Go type the generator gives it by
+// itself, rather than one the caller configured or an unknown one.
+//
+// Takes value (*sqlmodel.SQLType) which describes the scanned SQL type.
+// Takes nullable (bool) which reports whether the destination must represent NULL.
+// Takes depth (int) which counts the current nesting level.
+//
+// Returns bool which reports whether the type is the generator's own.
+func (t *MappingTable) resolvesNaturally(value *sqlmodel.SQLType, nullable bool, depth int) bool {
+	var natural structuralMapper
+	if t != nil {
+		natural.namer = t.Namer
+	}
+	ordinary := natural.goType(*value, nullable)
+	return strings.TrimPrefix(ordinary.Name, "*") != goTypeAny && ordinary == t.resolveDepth(*value, nullable, depth)
 }
 
 // reusableFields checks the generated fields of a named or anonymous composite.

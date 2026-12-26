@@ -209,13 +209,13 @@ func TestEmitPreparedWrapsTransactions(t *testing.T) {
 
 	require.Contains(t, prepared, "func (prepared *PreparedDBTX) WrapDBTX(inner any) any {")
 	require.Contains(t, prepared, "transaction, ok := inner.(*sql.Tx)")
-	require.Contains(t, prepared, "return &preparedTx{source: prepared, transaction: transaction, statements: nil, mu: sync.Mutex{}}")
+	require.Contains(t, prepared, "return &preparedTx{source: prepared, transaction: transaction, statements: nil, inline: [3]sglBoundStatement{}, mu: sync.Mutex{}, refused: prepared.closed}")
 	require.Contains(t, prepared, "func PrepareLazy(db *sql.DB, options ...PrepareLazyOption) *PreparedDBTX {")
-	require.Contains(t, prepared, "fresh := bound.transaction.StmtContext(ctx, cached)", "each statement is bound to the transaction once")
-	require.Contains(t, prepared, "bound.source.warm(ctx, query)", "a cold static query is prepared in the background")
+	require.Contains(t, prepared, "created := bound.transaction.StmtContext(ctx, cached)", "each statement is bound to the transaction once")
+	require.Contains(t, prepared, "bound.source.warm(query)", "a cold static query is prepared in the background")
 	for _, method := range []string{"ExecContext", "QueryContext", "QueryRowContext"} {
 		require.Contains(t, prepared, "func (bound *preparedTx) "+method+"(ctx context.Context, query string, arguments ...any)")
-		require.Contains(t, prepared, "statement := bound.bind(ctx, query)")
+		require.Contains(t, prepared, "statement, fresh := bound.bind(ctx, query)")
 		require.Contains(t, prepared, "return bound.transaction."+method+"(ctx, query, arguments...)")
 	}
 }

@@ -672,6 +672,7 @@ func (p *parser) parseSingleCTE(isRecursive bool) (ast.RawCTEDefinition, error) 
 	if _, err := p.ExpectKeyword(keywordAS); err != nil {
 		return ast.RawCTEDefinition{}, err
 	}
+	p.skipMaterialisationHint()
 
 	cteTokens, err := p.collectParenthesised()
 	if err != nil {
@@ -699,6 +700,18 @@ func (p *parser) parseSingleCTE(isRecursive bool) (ast.RawCTEDefinition, error) 
 	p.parameterReferences = append(p.parameterReferences, cteParser.parameterReferences...)
 
 	return definition, nil
+}
+
+// skipMaterialisationHint consumes an optional MATERIALIZED or NOT MATERIALIZED hint
+// between AS and the body of a common table expression, which SQLite reads since 3.35.
+func (p *parser) skipMaterialisationHint() {
+	if p.MatchKeyword(keywordMATERIALIZED) {
+		return
+	}
+	if p.IsKeyword(keywordNOT) && p.Peek().IsKeyword(tokenIdentifier, keywordMATERIALIZED) {
+		p.Advance()
+		p.Advance()
+	}
 }
 
 // parseCTEColumnNames parses the optional column-name list that may follow a CTE name

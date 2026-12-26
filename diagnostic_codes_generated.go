@@ -115,8 +115,7 @@ const (
 	// cardinality rather than the inner-table cardinality.
 	CodeCountSemanticsWrapped = diag.CodeCountSemanticsWrapped
 
-	// CodeCountRewriteUnavailable warns that a runtime query cannot generate a Count
-	// method.
+	// CodeCountRewriteUnavailable warns that a runtime query cannot generate a Count method.
 	//
 	// The query still generates when its top-level SELECT cannot be rewritten for COUNT.
 	CodeCountRewriteUnavailable = diag.CodeCountRewriteUnavailable
@@ -230,8 +229,8 @@ const (
 	// atomically.
 	CodeMigrationMixedTransaction = diag.CodeMigrationMixedTransaction
 
-	// CodeDirectiveWrongContext warns that Seagull ignored a directive because it belongs
-	// in a different kind of SQL file.
+	// CodeDirectiveWrongContext warns that Seagull ignored a directive because it belongs in
+	// a different kind of SQL file.
 	CodeDirectiveWrongContext = diag.CodeDirectiveWrongContext
 
 	// CodeFunctionDataAccessUndeclared indicates an engine function resolver returned a
@@ -246,8 +245,8 @@ const (
 	// CodeConflictDoNothingReturning warns that ON CONFLICT DO NOTHING can leave a
 	// command:one query with no row to return.
 	//
-	// On conflict, Scan returns sql.ErrNoRows or pgx.ErrNoRows, depending on the driver.
-	// Set optional: true to receive (row, false, nil) on conflict.
+	// On conflict, Scan returns sql.ErrNoRows or pgx.ErrNoRows, depending on the driver. Set
+	// optional: true to receive (row, false, nil) on conflict.
 	CodeConflictDoNothingReturning = diag.CodeConflictDoNothingReturning
 
 	// CodeOptionalNonOneCommand indicates optional: true was set on a query where it does
@@ -324,8 +323,8 @@ const (
 
 	// CodeBatchShape reports a batch or copyfrom statement that cannot be generated.
 	//
-	// The statement needs an INSERT with one VALUES row and all parameters in that row.
-	// Some drivers also require each row item to be a placeholder on its own.
+	// The statement needs an INSERT with one VALUES row and all parameters in that row. Some
+	// drivers also require each row item to be a placeholder on its own.
 	CodeBatchShape = diag.CodeBatchShape
 
 	// CodeUnmatchedTypeOverride indicates a type override for a SQL type that names no type
@@ -401,11 +400,15 @@ const (
 	// files, which generation does not read, as it reads the directory's own files only.
 	CodeIgnoredQueryFile = diag.CodeIgnoredQueryFile
 
-	// CodeExternalObjectChanged reports a migration that attempts to create, change or
-	// drop an object declared by an external schema.
+	// CodeExternalObjectChanged reports a migration that attempts to create, change or drop
+	// an object declared by an external schema.
 	CodeExternalObjectChanged = diag.CodeExternalObjectChanged
 
 	// CodeExternalDeclarationDrift warns that declared column names or enum values differ
 	// from the live schema.
 	CodeExternalDeclarationDrift = diag.CodeExternalDeclarationDrift
+
+	// CodeCompleteNonBatchCommand indicates complete: true was set on a query whose command
+	// is not batch, where there are no rows to count against.
+	CodeCompleteNonBatchCommand = diag.CodeCompleteNonBatchCommand
 )

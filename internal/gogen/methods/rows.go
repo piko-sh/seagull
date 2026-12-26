@@ -22,13 +22,11 @@ import (
 	"go/ast"
 	"go/token"
 	"slices"
-	"strings"
 
 	"piko.sh/goastutil"
 
 	"seagull.sh/seagull/internal/gogen"
 	"seagull.sh/seagull/internal/gogen/goast"
-	"seagull.sh/seagull/internal/gomodel"
 )
 
 const (
@@ -204,16 +202,17 @@ func reusableEmbedScan(emission *gogen.PackagePlan, query *gogen.Query) (scan Sc
 		if !group.IsOuter {
 			continue
 		}
-		sentinel, found := nilableSentinel(query, group.Columns)
-		sentinelType := ColumnGoType(query, sentinel)
-		if !found || (!strings.HasPrefix(sentinelType.Name, "*") && !gomodel.IsNullValue(sentinelType)) {
+		holder := goastutil.SelectorExpr(embeddedRowsVariable, group.naming.Field)
+		present := embedPresence(emission.Request.Catalogue, query, group.Columns, func(column int) ast.Expr {
+			return goastutil.SelectorExprFrom(holder, query.Naming.ColumnFields[column])
+		})
+		if present == nil {
 			return Scan{}, nil, nil, false
 		}
 		fields = append(fields, goastutil.Field(group.naming.Field, goastutil.CachedIdent(group.naming.Type)))
-		holder := goastutil.SelectorExpr(embeddedRowsVariable, group.naming.Field)
 		values := embedCopies(query, group, holder)
 		finish = append(finish, &ast.IfStmt{
-			Cond: presenceTest(goastutil.SelectorExprFrom(holder, query.Naming.ColumnFields[sentinel]), sentinelType),
+			Cond: present,
 			Body: goastutil.BlockStmt(goastutil.AssignStmt(goastutil.SelectorExpr(goast.IdentRow, group.naming.Field),
 				goastutil.AddressExpr(goastutil.CompositeLit(goastutil.CachedIdent(group.naming.Type), values...)))),
 		})

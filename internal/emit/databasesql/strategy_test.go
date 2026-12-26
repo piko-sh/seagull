@@ -47,6 +47,11 @@ func TestTheOverrideScanAdapterIsGeneratedOnlyForTheColumnsItReads(t *testing.T)
 			scan:     "Scan(sglScanOverride(&row.Name))",
 			withFile: true,
 		},
+		{
+			name:    "a text column read into sql.Null, which reads it by itself",
+			queries: "-- sgl.query(GetName, one)\n-- sgl.column(name, go_type: \"database/sql.Null[string]\", nullable: false)\nSELECT name FROM labels WHERE id = $1;\n",
+			scan:    "Scan(&row.Name)",
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

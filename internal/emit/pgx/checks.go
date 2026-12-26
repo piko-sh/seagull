@@ -69,6 +69,7 @@ func pgxProblems(request *emit.Request, driver *gogen.Driver) []emit.Problem {
 	checkRewrite := gogen.RewriteChecker(request, driver)
 	for _, query := range request.Queries {
 		problems = append(problems, checkRewrite(query)...)
+		problems = append(problems, emitkit.CheckComplete(query)...)
 		if query.Command == sqlmodel.QueryCommandCopyFrom {
 			problems = append(problems, copyFromProblems(request, query)...)
 			continue

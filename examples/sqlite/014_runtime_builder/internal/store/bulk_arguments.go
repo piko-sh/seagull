@@ -6,7 +6,6 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	unsafe "unsafe"
 )
 
 const (
@@ -52,7 +51,7 @@ func sglBulkColumn[R, T any](args []any, rows []R, slot, width int, read func(R)
 func sglBulkStoreSharedText(args []any, slot, width int, texts *[sglBulkBlockSize]string) bool {
 	first := texts[0]
 	if first == "" || slices.ContainsFunc(texts[1:], func(text string) bool {
-		return len(text) != len(first) || unsafe.StringData(text) != unsafe.StringData(first)
+		return text != first
 	}) {
 		return false
 	}

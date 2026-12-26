@@ -65,7 +65,7 @@ var (
 	// or arguments. Reservation tests check the list against generated code.
 	defaultLocals = []string{
 		"args", "batch", "builder", "bulkRow", "bulkRows", "chunk", "ctx", "db", "end", "entry", "err", "exists",
-		"groupIndex", "i", "item", "offset", "owns",
+		"groupIndex", "groupKey", "i", "item", "offset", "owns",
 		"query", "raw", "results", "row", "rows", "scanned", "values", "yield",
 	}
 

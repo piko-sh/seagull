@@ -37,7 +37,9 @@ func (queries *Queries) RecordReadings(ctx context.Context, params []RecordReadi
 		sglBulkColumn(args, chunk, 3, 4, func(item RecordReadingsParams) Null[string] {
 			return item.Note
 		})
-		if offset == 0 || len(chunk) < 16383 {
+		if len(chunk) == 1 {
+			query = recordReadingsSQL
+		} else if offset == 0 || len(chunk) < 16383 {
 			var values strings.Builder
 			values.Grow(64 + len(chunk)*14)
 			values.WriteString(recordReadingsSQL[:63])

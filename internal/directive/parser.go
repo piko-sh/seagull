@@ -544,6 +544,8 @@ func ExtractQueryDirectives(block *DirectiveBlock) *QueryDirectives {
 			setBoolOverride(&directives.ReadOnlyOverride, metadata.Value)
 		case "optional":
 			directives.Optional = strings.EqualFold(strings.TrimSpace(metadata.Value), literalTrue)
+		case "complete":
+			directives.Complete = strings.EqualFold(strings.TrimSpace(metadata.Value), literalTrue)
 		case KeywordModel:
 			directives.Model = strings.TrimSpace(metadata.Value)
 		case KeywordRow:

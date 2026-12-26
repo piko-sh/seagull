@@ -123,6 +123,9 @@ type Query struct {
 
 	// Optional records whether the declared one-row execution may return no row.
 	Optional bool
+
+	// Complete records whether a batch must write every row it is given.
+	Complete bool `json:",omitempty" analysis:"optional"`
 }
 
 // Placeholder locates one use of a query parameter.

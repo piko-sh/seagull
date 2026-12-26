@@ -145,6 +145,13 @@ var generatedCodeOverrides = []struct {
 		},
 	},
 	{
+		name:     "fields aligned",
+		override: settings(fields{"go": fields{"align_fields": true}}),
+		check: func(t *testing.T, response session.Response) {
+			require.True(t, response.Config.AlignFields)
+		},
+	},
+	{
 		name:     "errors wrapped",
 		override: settings(fields{"go": fields{"wrap_errors": true}}),
 		check: func(t *testing.T, response session.Response) {

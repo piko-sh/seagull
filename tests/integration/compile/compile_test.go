@@ -137,6 +137,7 @@ func styled(target emitterTarget) emitterTarget {
 		chosen.JSONTags = seagull.JSONTags{Case: seagull.JSONCaseCamel, Omit: false, OmitEmpty: true}
 		chosen.StructTags = map[string]string{"db": "{name}"}
 		chosen.ReuseModels = true
+		chosen.AlignFields = true
 		return chosen
 	}
 	return target

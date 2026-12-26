@@ -294,6 +294,11 @@ var reproductions = map[string]reproduction{
 		dialect: postgres,
 		queries: "-- sgl.query(GetAuthor, one)\nSELECT id, name FROM authors WHERE id = $1;\n",
 	},
+	"Q080": {
+		files:   nil,
+		dialect: sqlite,
+		queries: "-- sgl.query(GetAuthor, one, complete: true)\nSELECT id, name FROM authors WHERE id = ?1;\n",
+	},
 }
 
 // codeViews documents every diagnostic code, reproducing an example for each code the

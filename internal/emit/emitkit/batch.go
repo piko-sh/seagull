@@ -155,16 +155,48 @@ func ClausesAfterValues(query *sqlmodel.AnalysedQuery, rules *sqllex.Rules) bool
 //
 // Returns bool which is true for such an INSERT.
 func UpdatesConflictingRows(query *sqlmodel.AnalysedQuery, rules *sqllex.Rules) bool {
-	passed := false
+	after, _ := textAfterValues(query.Template.Segments, false)
+	if slices.ContainsFunc(sqllex.SignificantTokens(*rules, after.text), func(token sqllex.Token) bool { return token.IsWord("UPDATE") }) {
+		return true
+	}
 	for _, token := range sqllex.SignificantTokens(*rules, query.SQL) {
-		switch {
-		case token.IsWord("VALUES"):
-			passed = true
-		case passed && token.IsWord("UPDATE"), !passed && token.IsWord("REPLACE"):
+		if token.IsWord("VALUES") || token.IsWord("VALUE") {
+			return false
+		}
+		if token.IsWord("REPLACE") {
 			return true
 		}
 	}
 	return false
+}
+
+// CheckComplete reports a batch that asks for complete: true when the number of rows its
+// statements write says nothing about each item. That is any statement but an INSERT of
+// one VALUES row, and one that returns rows, whose count a driver may leave out or take
+// from another statement.
+//
+// Takes query (*sqlmodel.AnalysedQuery) which is the query.
+//
+// Returns []emit.Problem which holds the problems, or nil when there are none.
+func CheckComplete(query *sqlmodel.AnalysedQuery) []emit.Problem {
+	if !query.Complete || query.Command != sqlmodel.QueryCommandBatch {
+		return nil
+	}
+	var reason string
+	switch {
+	case len(query.OutputColumns) > 0:
+		reason = "the statement returns rows, and drivers do not agree on the count they report for it; leave RETURNING or complete out"
+	case valuesRow(query.Template.Segments) == nil:
+		reason = "each item can write any number of rows unless the statement is an INSERT with exactly one VALUES row; leave complete out"
+	default:
+		return nil
+	}
+	return []emit.Problem{{
+		Query:    query,
+		Code:     diag.CodeEmitterUnsupported,
+		Message:  "command: batch with complete: true compares the number of rows written with the number of items, but " + reason,
+		Severity: diag.SeverityError,
+	}}
 }
 
 // RowColumns returns, for each item of a query's VALUES row in order, the index into
